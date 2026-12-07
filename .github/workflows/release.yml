@@ -10,7 +10,64 @@ permissions:
   contents: write
 
 jobs:
+  create-release:
+    runs-on: ubuntu-latest
+    outputs:
+      release_id: ${{ steps.create-release.outputs.result }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Read app version
+        id: app-version
+        run: |
+          VERSION=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Create or reuse draft release
+        id: create-release
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const version = "${{ steps.app-version.outputs.version }}";
+            const tagName = `v${version}`;
+            const releaseName = `Awraq (أوراق) v${version}`;
+            const releaseBody = [
+              `## أوراق (Awraq) v${version}`,
+              "",
+              "- **Windows**: حمّل ملف التثبيت `.msi` أو `.exe` من قائمة الملفات بالأسفل.",
+              "- **macOS**: حمّل `.dmg` (`aarch64` لأجهزة Apple Silicon M1–M4 أو `x86_64` لأجهزة Intel).",
+              "- **Notes**: جميع الملاحظات والوسوم الهرمية تُحفظ مباشرة داخل ملف الـ PDF بمعيار ISO 32000-1."
+            ].join("\n");
+
+            const releases = await github.paginate(github.rest.repos.listReleases, {
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              per_page: 100
+            });
+            const existing = releases.find((r) => r.tag_name === tagName);
+            if (existing) {
+              return existing.id;
+            }
+
+            const created = await github.rest.repos.createRelease({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              tag_name: tagName,
+              name: releaseName,
+              body: releaseBody,
+              draft: true,
+              prerelease: false
+            });
+            return created.data.id;
+
   publish-tauri:
+    needs: create-release
     strategy:
       fail-fast: false
       matrix:
@@ -50,19 +107,28 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci
 
-      - name: Build & publish Tauri installers
+      - name: Build & upload Tauri installers
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
+          releaseId: ${{ needs.create-release.outputs.release_id }}
           tagName: v__VERSION__
-          releaseName: "Awraq (أوراق) v__VERSION__"
-          releaseBody: |
-            ## أوراق (Awraq) v__VERSION__
-
-            - **Windows**: حمّل ملف التثبيت `.msi` أو `.exe` من قائمة الملفات بالأسفل.
-            - **macOS**: حمّل `.dmg` (`aarch64` لأجهزة Apple Silicon M1–M4 أو `x86_64` لأجهزة Intel).
-            - **Notes**: جميع الملاحظات والوسوم الهرمية تُحفظ مباشرة داخل ملف الـ PDF بمعيار ISO 32000-1.
-          releaseDraft: false
+          releaseDraft: true
           prerelease: false
           args: ${{ matrix.args }}
+
+  publish-release:
+    needs: [create-release, publish-tauri]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Publish draft release
+        uses: actions/github-script@v7
+        with:
+          script: |
+            await github.rest.repos.updateRelease({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              release_id: Number("${{ needs.create-release.outputs.release_id }}"),
+              draft: false
+            });
