@@ -1,0 +1,68 @@
+name: Release Desktop Builds
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  publish-tauri:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: windows-latest
+            rust_target: ""
+            args: ""
+          - platform: macos-latest
+            rust_target: "aarch64-apple-darwin"
+            args: "--target aarch64-apple-darwin"
+          - platform: macos-latest
+            rust_target: "x86_64-apple-darwin"
+            args: "--target x86_64-apple-darwin"
+
+    runs-on: ${{ matrix.platform }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rust_target }}
+
+      - name: Rust build cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: "./src-tauri -> target"
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Build & publish Tauri installers
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tagName: v__VERSION__
+          releaseName: "Awraq (أوراق) v__VERSION__"
+          releaseBody: |
+            ## أوراق (Awraq) v__VERSION__
+
+            - **Windows**: حمّل ملف التثبيت `.msi` أو `.exe` من قائمة الملفات بالأسفل.
+            - **macOS**: حمّل `.dmg` (`aarch64` لأجهزة Apple Silicon M1–M4 أو `x86_64` لأجهزة Intel).
+            - **Notes**: جميع الملاحظات والوسوم الهرمية تُحفظ مباشرة داخل ملف الـ PDF بمعيار ISO 32000-1.
+          releaseDraft: false
+          prerelease: false
+          args: ${{ matrix.args }}
