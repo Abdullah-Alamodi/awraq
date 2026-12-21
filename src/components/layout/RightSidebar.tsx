@@ -707,7 +707,7 @@ export const RightSidebar: React.FC = () => {
                     <blockquote
                       dir={quoteDir}
                       style={{ borderInlineStartColor: hl.color }}
-                      className={`mt-2 border-s-2.5 ps-2.5 text-xs text-[#5A5852] select-text dark:text-[#B6B5B0] ${
+                      className={`mt-2 border-s-[2.5px] ps-2.5 text-xs text-[#5A5852] select-text dark:text-[#B6B5B0] ${
                         quoteDir === "rtl"
                           ? "font-arabic leading-[1.85] text-right"
                           : "font-sans leading-relaxed text-left"

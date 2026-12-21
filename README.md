@@ -43,15 +43,31 @@
 
 ## تحميل التطبيق
 
-التطبيق مخصص لنظامي Windows وmacOS. ستتوفر ملفات التثبيت في [صفحة الإصدارات](https://github.com/Abdullah-Alamodi/awraq/releases) عند نشرها.
+التطبيق متاح لنظامي Windows وmacOS. يمكنك تحميل أحدث نسخة مباشرة من [صفحة الإصدارات](https://github.com/Abdullah-Alamodi/awraq/releases/latest).
 
-| نظام التشغيل | المعالج | صيغة التثبيت |
-| --- | --- | --- |
-| Windows 10 / 11 | x64 | `.exe` / `.msi` |
-| macOS | Apple Silicon | `.dmg` |
-| macOS | Intel | `.dmg` |
+| نظام التشغيل | المعالج | صيغة التثبيت | التثبيت والملاحظات |
+| --- | --- | --- | --- |
+| Windows 10 / 11 | x64 | `.exe` / `.msi` / `.msix` | تشغيل المثبّت مباشرة (أو عبر Microsoft Store) |
+| macOS | Apple Silicon (`aarch64`) | `.dmg` | اسحب التطبيق إلى `Applications` ثم نفّذ أوامر Terminal أدناه |
+| macOS | Intel (`x64`) | `.dmg` | اسحب التطبيق إلى `Applications` ثم نفّذ أوامر Terminal أدناه |
 
-يمكنك تشغيل التطبيق من الكود المصدري إلى حين نشر ملفات التثبيت.
+### التثبيت على macOS
+
+نظراً لأن التطبيق مفتوح المصدر وغير موثّق حالياً بشهادة Apple Developer مدفوعة، قد يعرض نظام macOS (Gatekeeper) تحذيراً يفيد بأن التطبيق «تالف» أو من «مطوّر غير معروف». لتشغيله بشكل طبيعي:
+
+1. افتح ملف `.dmg` واسحب **Awraq.app** إلى مجلد **Applications**.
+2. افتح تطبيق **Terminal** ونفّذ الأمرين التاليين لإزالة الحجر الصحي وإعادة توقيع التطبيق محلياً (ad-hoc):
+
+<div dir="ltr">
+
+```bash
+xattr -cr /Applications/Awraq.app
+codesign --force --deep --sign - /Applications/Awraq.app
+```
+
+</div>
+
+3. بعد ذلك افتح تطبيق **Awraq** بشكل طبيعي من مجلد `Applications` أو عبر Spotlight.
 
 ## التشغيل والبناء من المصدر
 

@@ -14,6 +14,8 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       release_id: ${{ steps.create-release.outputs.result }}
+      version: ${{ steps.app-version.outputs.version }}
+      tag_name: ${{ steps.app-version.outputs.tag_name }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -28,6 +30,7 @@ jobs:
         run: |
           VERSION=$(node -p "require('./src-tauri/tauri.conf.json').version")
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag_name=v$VERSION" >> "$GITHUB_OUTPUT"
 
       - name: Create or reuse draft release
         id: create-release
@@ -40,8 +43,13 @@ jobs:
             const releaseBody = [
               `## أوراق (Awraq) v${version}`,
               "",
-              "- **Windows**: حمّل ملف التثبيت `.msi` أو `.exe` من قائمة الملفات بالأسفل.",
-              "- **macOS**: حمّل `.dmg` (`aarch64` لأجهزة Apple Silicon M1–M4 أو `x86_64` لأجهزة Intel).",
+              "- **Windows**: حمّل ملف التثبيت `.msi` أو `.exe` أو حزمة المتجر `.msix` (Microsoft Store) من قائمة الملفات بالأسفل.",
+              "- **macOS**: حمّل `.dmg` (`aarch64` لأجهزة Apple Silicon M1–M4 أو `x64` لأجهزة Intel).",
+              "  - بعد سحب التطبيق إلى مجلد `Applications`، نفّذ الأوامر التالية في Terminal لتجاوز تحذير Gatekeeper:",
+              "    ```bash",
+              "    xattr -cr /Applications/Awraq.app",
+              "    codesign --force --deep --sign - /Applications/Awraq.app",
+              "    ```",
               "- **Notes**: جميع الملاحظات والوسوم الهرمية تُحفظ مباشرة داخل ملف الـ PDF بمعيار ISO 32000-1."
             ].join("\n");
 
@@ -107,6 +115,39 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci
 
+      - name: Configure optional Windows Authenticode signing
+        id: win-sign
+        if: matrix.platform == 'windows-latest'
+        shell: pwsh
+        env:
+          WINDOWS_CERT_BASE64: ${{ secrets.WINDOWS_CERT_BASE64 }}
+          WINDOWS_CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+          WINDOWS_TIMESTAMP_URL: ${{ secrets.WINDOWS_TIMESTAMP_URL }}
+        run: |
+          if (-not [string]::IsNullOrWhiteSpace($env:WINDOWS_CERT_BASE64) -and -not [string]::IsNullOrWhiteSpace($env:WINDOWS_CERT_PASSWORD)) {
+            $pfxPath = Join-Path $env:RUNNER_TEMP "awraq-signing.pfx"
+            [System.IO.File]::WriteAllBytes($pfxPath, [System.Convert]::FromBase64String($env:WINDOWS_CERT_BASE64))
+            $securePwd = ConvertTo-SecureString -String $env:WINDOWS_CERT_PASSWORD -Force -AsPlainText
+            $cert = Import-PfxCertificate -FilePath $pfxPath -CertStoreLocation "Cert:\CurrentUser\My" -Password $securePwd
+            $timestampUrl = if ([string]::IsNullOrWhiteSpace($env:WINDOWS_TIMESTAMP_URL)) { "http://timestamp.digicert.com" } else { $env:WINDOWS_TIMESTAMP_URL }
+            $signingCfg = @{
+              bundle = @{
+                windows = @{
+                  certificateThumbprint = $cert.Thumbprint
+                  digestAlgorithm = "sha256"
+                  timestampUrl = $timestampUrl
+                }
+              }
+            } | ConvertTo-Json -Depth 4
+            $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+            [System.IO.File]::WriteAllText((Join-Path $PWD "src-tauri/tauri.signing.conf.json"), $signingCfg, $utf8NoBom)
+            Write-Host "Configured Windows Authenticode signing with thumbprint $($cert.Thumbprint)"
+            "extra_args=--config src-tauri/tauri.signing.conf.json" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          } else {
+            Write-Host "WINDOWS_CERT_BASE64 / WINDOWS_CERT_PASSWORD not set; skipping Authenticode signing for EXE/MSI."
+            "extra_args=" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          }
+
       - name: Build & upload Tauri installers
         uses: tauri-apps/tauri-action@v0
         env:
@@ -116,7 +157,97 @@ jobs:
           tagName: v__VERSION__
           releaseDraft: true
           prerelease: false
-          args: ${{ matrix.args }}
+          args: ${{ matrix.args }} ${{ steps.win-sign.outputs.extra_args }}
+
+      - name: Build Windows MSIX package
+        id: build-msix
+        if: matrix.platform == 'windows-latest'
+        shell: pwsh
+        env:
+          MSIX_PACKAGE_NAME: ${{ vars.MSIX_PACKAGE_NAME }}
+          MSIX_PUBLISHER: ${{ vars.MSIX_PUBLISHER }}
+          MSIX_PUBLISHER_DISPLAY_NAME: ${{ vars.MSIX_PUBLISHER_DISPLAY_NAME }}
+        run: |
+          $msixArgs = @{
+            Version = "${{ needs.create-release.outputs.version }}"
+            OutputDir = "dist-msix"
+          }
+          if (-not [string]::IsNullOrWhiteSpace($env:MSIX_PACKAGE_NAME)) {
+            $msixArgs.PackageName = $env:MSIX_PACKAGE_NAME
+          }
+          if (-not [string]::IsNullOrWhiteSpace($env:MSIX_PUBLISHER)) {
+            $msixArgs.Publisher = $env:MSIX_PUBLISHER
+          }
+          if (-not [string]::IsNullOrWhiteSpace($env:MSIX_PUBLISHER_DISPLAY_NAME)) {
+            $msixArgs.PublisherDisplayName = $env:MSIX_PUBLISHER_DISPLAY_NAME
+          }
+          .\scripts\build-msix.ps1 @msixArgs
+          $msixFile = Get-ChildItem -Path "dist-msix" -Filter "*.msix" | Select-Object -First 1
+          if (-not $msixFile) {
+            throw "No .msix file produced in dist-msix."
+          }
+          "msix_path=$($msixFile.FullName)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "msix_name=$($msixFile.Name)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      - name: Upload MSIX to GitHub Release
+        if: matrix.platform == 'windows-latest'
+        uses: actions/github-script@v7
+        env:
+          MSIX_PATH: ${{ steps.build-msix.outputs.msix_path }}
+          MSIX_NAME: ${{ steps.build-msix.outputs.msix_name }}
+          RELEASE_ID: ${{ needs.create-release.outputs.release_id }}
+        with:
+          script: |
+            const fs = require("fs");
+            const releaseId = Number(process.env.RELEASE_ID);
+            const assetName = process.env.MSIX_NAME;
+            const assetData = fs.readFileSync(process.env.MSIX_PATH);
+
+            const existingAssets = await github.rest.repos.listReleaseAssets({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              release_id: releaseId,
+              per_page: 100
+            });
+            const duplicate = existingAssets.data.find((a) => a.name === assetName);
+            if (duplicate) {
+              await github.rest.repos.deleteReleaseAsset({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                asset_id: duplicate.id
+              });
+            }
+
+            await github.rest.repos.uploadReleaseAsset({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              release_id: releaseId,
+              name: assetName,
+              data: assetData,
+              headers: {
+                "content-type": "application/vnd.ms-appx",
+                "content-length": assetData.length
+              }
+            });
+
+      - name: Upload MSIX artifact
+        if: matrix.platform == 'windows-latest'
+        uses: actions/upload-artifact@v4
+        with:
+          name: awraq-msix
+          path: dist-msix/*.msix
+
+      - name: Cleanup Windows signing files
+        if: always() && matrix.platform == 'windows-latest'
+        shell: pwsh
+        run: |
+          $pfxPath = Join-Path $env:RUNNER_TEMP "awraq-signing.pfx"
+          if (Test-Path -LiteralPath $pfxPath) {
+            Remove-Item -LiteralPath $pfxPath -Force -ErrorAction SilentlyContinue
+          }
+          if (Test-Path -LiteralPath "src-tauri/tauri.signing.conf.json") {
+            Remove-Item -LiteralPath "src-tauri/tauri.signing.conf.json" -Force -ErrorAction SilentlyContinue
+          }
 
   publish-release:
     needs: [create-release, publish-tauri]
@@ -132,3 +263,85 @@ jobs:
               release_id: Number("${{ needs.create-release.outputs.release_id }}"),
               draft: false
             });
+
+  publish-ms-store:
+    needs: [create-release, publish-tauri, publish-release]
+    if: ${{ vars.MS_STORE_APP_ID != '' }}
+    runs-on: windows-latest
+    steps:
+      - name: Download MSIX artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: awraq-msix
+          path: dist-msix
+
+      - name: Check Microsoft Store credentials
+        id: creds
+        shell: pwsh
+        env:
+          AZURE_AD_TENANT_ID: ${{ secrets.AZURE_AD_TENANT_ID }}
+          AZURE_AD_APPLICATION_CLIENT_ID: ${{ secrets.AZURE_AD_APPLICATION_CLIENT_ID }}
+          AZURE_AD_APPLICATION_SECRET: ${{ secrets.AZURE_AD_APPLICATION_SECRET }}
+          SELLER_ID: ${{ secrets.SELLER_ID }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:AZURE_AD_TENANT_ID) -or
+              [string]::IsNullOrWhiteSpace($env:AZURE_AD_APPLICATION_CLIENT_ID) -or
+              [string]::IsNullOrWhiteSpace($env:AZURE_AD_APPLICATION_SECRET) -or
+              [string]::IsNullOrWhiteSpace($env:SELLER_ID)) {
+            Write-Host "Microsoft Store secrets are incomplete; skipping automated Store submission."
+            "configured=false" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          } else {
+            "configured=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          }
+
+      - name: Setup Microsoft Store CLI
+        if: steps.creds.outputs.configured == 'true'
+        uses: microsoft/microsoft-store-apppublisher@v1.1
+
+      - name: Publish MSIX to Microsoft Store
+        if: steps.creds.outputs.configured == 'true'
+        shell: pwsh
+        env:
+          AZURE_AD_TENANT_ID: ${{ secrets.AZURE_AD_TENANT_ID }}
+          AZURE_AD_APPLICATION_CLIENT_ID: ${{ secrets.AZURE_AD_APPLICATION_CLIENT_ID }}
+          AZURE_AD_APPLICATION_SECRET: ${{ secrets.AZURE_AD_APPLICATION_SECRET }}
+          SELLER_ID: ${{ secrets.SELLER_ID }}
+          MS_STORE_APP_ID: ${{ vars.MS_STORE_APP_ID }}
+        run: |
+          msstore reconfigure `
+            --tenantId $env:AZURE_AD_TENANT_ID `
+            --sellerId $env:SELLER_ID `
+            --clientId $env:AZURE_AD_APPLICATION_CLIENT_ID `
+            --clientSecret $env:AZURE_AD_APPLICATION_SECRET
+          $msixFile = (Get-ChildItem -Path "dist-msix" -Filter "*.msix" | Select-Object -First 1).FullName
+          if (-not $msixFile) {
+            throw "No .msix file found in dist-msix."
+          }
+          msstore publish "$msixFile" -id "$env:MS_STORE_APP_ID"
+
+  publish-winget:
+    needs: [create-release, publish-release]
+    if: ${{ vars.WINGET_PACKAGE_ID != '' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check WinGet token
+        id: creds
+        shell: bash
+        env:
+          WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}
+        run: |
+          if [ -n "$WINGET_TOKEN" ]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "WINGET_TOKEN secret is not set; skipping automated WinGet PR."
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Publish to WinGet
+        if: steps.creds.outputs.configured == 'true'
+        uses: vedantmgoyal9/winget-releaser@v2
+        with:
+          identifier: ${{ vars.WINGET_PACKAGE_ID }}
+          installers-regex: '_x64_en-US\.msi$'
+          release-tag: ${{ needs.create-release.outputs.tag_name }}
+          token: ${{ secrets.WINGET_TOKEN }}

@@ -88,11 +88,44 @@ export const AnnotationQuickPopup: React.FC<AnnotationQuickPopupProps> = ({
   const [freeTextDraft, setFreeTextDraft] = useState(highlight.text_content);
   const [draftCustomHex, setDraftCustomHex] = useState("#a7f3d0");
   const colorPickerRef = useRef<HTMLInputElement | null>(null);
+  const deletedRef = useRef(false);
+  const latestRef = useRef({ noteDraft, freeTextDraft, highlight, onUpdate });
+
+  useEffect(() => {
+    latestRef.current = { noteDraft, freeTextDraft, highlight, onUpdate };
+  }, [noteDraft, freeTextDraft, highlight, onUpdate]);
 
   useEffect(() => {
     setNoteDraft(highlight.note ?? "");
     setFreeTextDraft(highlight.text_content);
+    deletedRef.current = false;
   }, [highlight.id, highlight.note, highlight.text_content]);
+
+  useEffect(() => {
+    return () => {
+      if (deletedRef.current) return;
+      const {
+        noteDraft: latestNote,
+        freeTextDraft: latestText,
+        highlight: latestHl,
+        onUpdate: latestUpdate,
+      } = latestRef.current;
+      const trimmedNote = latestNote.trim();
+      const updates: { note?: string | null; text_content?: string } = {};
+      if (trimmedNote !== (latestHl.note ?? "")) {
+        updates.note = trimmedNote || null;
+      }
+      if (latestHl.type === "freetext") {
+        const nextText = latestText.trim() || "Text Note";
+        if (nextText !== latestHl.text_content) {
+          updates.text_content = nextText;
+        }
+      }
+      if (Object.keys(updates).length > 0) {
+        void latestUpdate(latestHl.id, updates);
+      }
+    };
+  }, []);
 
   const allSwatches = useMemo<ColorSwatchOption[]>(() => {
     const seen = new Set<string>();
@@ -188,7 +221,7 @@ export const AnnotationQuickPopup: React.FC<AnnotationQuickPopupProps> = ({
                     onClick={() => onUpdate(highlight.id, { type: m.type })}
                     className={`rounded-md p-1 transition ${
                       active
-                        ? "bg-white text-[#37352F] shadow-xs dark:bg-[#333333] dark:text-[#EFEFEF]"
+                        ? "bg-white text-[#37352F] shadow-sm dark:bg-[#333333] dark:text-[#EFEFEF]"
                         : "text-[#787774] hover:text-[#37352F] dark:text-[#9B9A97] dark:hover:text-[#E0DFDC]"
                     }`}
                   >
@@ -215,7 +248,10 @@ export const AnnotationQuickPopup: React.FC<AnnotationQuickPopupProps> = ({
           <button
             type="button"
             title={t("inspector.deleteAnnotation")}
-            onClick={() => onDelete(highlight.id)}
+            onClick={() => {
+              deletedRef.current = true;
+              void onDelete(highlight.id);
+            }}
             className="rounded-md p-1.5 text-[#918F8A] transition hover:bg-[#FDEBEC] hover:text-[#9E3F4B] dark:hover:bg-[#42252A] dark:hover:text-[#E69FA8]"
           >
             <Trash2 className="h-3.5 w-3.5" />
@@ -246,7 +282,7 @@ export const AnnotationQuickPopup: React.FC<AnnotationQuickPopupProps> = ({
               title={swatch.label}
               onClick={() => onUpdate(highlight.id, { color: swatch.hex })}
               style={{ backgroundColor: swatch.hex }}
-              className={`flex h-4.5 w-4.5 items-center justify-center rounded-full border border-[#37352F]/15 transition hover:scale-110 dark:border-white/20 ${
+              className={`flex h-[18px] w-[18px] items-center justify-center rounded-full border border-[#37352F]/15 transition hover:scale-110 dark:border-white/20 ${
                 isCurrent
                   ? "ring-2 ring-[#37352F] ring-offset-1 ring-offset-white scale-110 dark:ring-[#D4D4D4] dark:ring-offset-[#262626]"
                   : ""
@@ -275,7 +311,7 @@ export const AnnotationQuickPopup: React.FC<AnnotationQuickPopupProps> = ({
           type="button"
           onClick={() => colorPickerRef.current?.click()}
           title={t("popover.addCustomColor", "Add custom highlight color")}
-          className="flex h-4.5 w-4.5 items-center justify-center rounded-full border border-dashed border-[#A3A19C] bg-[#F7F6F3] text-[#787774] transition hover:scale-110 dark:border-[#5C5C5C] dark:bg-[#1F1F1F] dark:text-[#9B9A97]"
+          className="flex h-[18px] w-[18px] items-center justify-center rounded-full border border-dashed border-[#A3A19C] bg-[#F7F6F3] text-[#787774] transition hover:scale-110 dark:border-[#5C5C5C] dark:bg-[#1F1F1F] dark:text-[#9B9A97]"
         >
           <Plus className="h-2.5 w-2.5" />
         </button>
@@ -316,7 +352,7 @@ export const AnnotationQuickPopup: React.FC<AnnotationQuickPopupProps> = ({
           <div
             dir={quoteDir}
             style={{ borderInlineStartColor: highlight.color }}
-            className={`mt-2.5 line-clamp-2 rounded-md border-s-3 bg-[#F7F6F3] px-2.5 py-1.5 text-xs text-[#5A5852] dark:bg-[#1F1F1F] dark:text-[#B4B3AF] ${
+            className={`mt-2.5 line-clamp-2 rounded-md border-s-[3px] bg-[#F7F6F3] px-2.5 py-1.5 text-xs text-[#5A5852] dark:bg-[#1F1F1F] dark:text-[#B4B3AF] ${
               quoteDir === "rtl"
                 ? "font-arabic leading-[1.85] text-right"
                 : "font-sans leading-relaxed text-left"

@@ -522,6 +522,75 @@ export function serializePaperToMarkdown(
 }
 
 /**
+ * Searches `html` for the first match returned by `matcher` strictly inside plain
+ * text runs outside HTML tags (`<...>`) and outside existing `<mark>...</mark>` blocks.
+ */
+function findMatchOutsideHtmlMarkup(
+  html: string,
+  matcher: (segment: string) => { index: number; length: number } | null
+): { start: number; end: number } | null {
+  let i = 0;
+  let inTag = false;
+  let markDepth = 0;
+  let segmentStart = -1;
+
+  const testSegment = (endIdx: number): { start: number; end: number } | null => {
+    if (segmentStart === -1 || endIdx <= segmentStart) {
+      segmentStart = -1;
+      return null;
+    }
+    const segment = html.slice(segmentStart, endIdx);
+    const hit = matcher(segment);
+    const base = segmentStart;
+    segmentStart = -1;
+    if (!hit || hit.length <= 0) return null;
+    return {
+      start: base + hit.index,
+      end: base + hit.index + hit.length,
+    };
+  };
+
+  while (i < html.length) {
+    if (!inTag && html.startsWith("<mark", i) && /[\s>]/.test(html[i + 5] || "")) {
+      const hit = testSegment(i);
+      if (hit) return hit;
+      markDepth++;
+      inTag = true;
+      i++;
+      continue;
+    }
+
+    if (!inTag && html.startsWith("</mark>", i) && markDepth > 0) {
+      markDepth--;
+      i += 7;
+      continue;
+    }
+
+    const ch = html[i];
+    if (ch === "<") {
+      const hit = testSegment(i);
+      if (hit) return hit;
+      inTag = true;
+      i++;
+      continue;
+    }
+
+    if (ch === ">" && inTag) {
+      inTag = false;
+      i++;
+      continue;
+    }
+
+    if (!inTag && markDepth === 0 && segmentStart === -1) {
+      segmentStart = i;
+    }
+    i++;
+  }
+
+  return testSegment(html.length);
+}
+
+/**
  * Applies highlights into an HTML fragment (paragraphs, headings, or table cells).
  */
 function applyInlineHighlightsToHtml(
@@ -553,36 +622,42 @@ function applyInlineHighlightsToHtml(
       )
       .join(" ");
 
-    const tooltipHtml = `
-      <span class="note-tooltip" role="tooltip">
-        <span class="tooltip-header"><span class="dot" style="background-color: ${hl.color};"></span> أوراق · ص ${hl.page_number}</span>
-        ${hl.note ? `<span class="tooltip-body">${escapeXml(hl.note)}</span>` : ""}
-        ${tagSpans ? `<span class="tooltip-tags">${tagSpans}</span>` : ""}
-      </span>
-    `;
+    const tooltipHtml = `<span class="note-tooltip" role="tooltip"><span class="tooltip-header"><span class="dot" style="background-color: ${hl.color};"></span> أوراق · ص ${hl.page_number}</span>${hl.note ? `<span class="tooltip-body">${escapeXml(hl.note)}</span>` : ""}${tagSpans ? `<span class="tooltip-tags">${tagSpans}</span>` : ""}</span>`;
 
-    // 1. Arabic-tolerant flexible regex match with boundary check
+    // 1. Arabic-tolerant flexible regex match with boundary check (strictly outside HTML markup)
     const regex = buildArabicFlexibleRegex(rawQuote);
     if (regex) {
-      const match = regex.exec(result);
-      if (match && match.index !== undefined) {
+      const span = findMatchOutsideHtmlMarkup(result, (segment) => {
+        regex.lastIndex = 0;
+        const match = regex.exec(segment);
+        if (match && match.index !== undefined) {
+          return { index: match.index, length: match[0].length };
+        }
+        return null;
+      });
+      if (span) {
         matchedHlIds.add(hl.id);
-        const matchedText = match[0];
+        const matchedText = result.slice(span.start, span.end);
         const replacement = `<mark class="pdf-highlight" data-type="${hl.type}" style="--hl-color: ${hl.color}; background-color: ${hl.color};" data-hl-id="${hl.id}" tabindex="0">${matchedText}${pinBadge}${tooltipHtml}</mark>`;
         result =
-          result.slice(0, match.index) +
-          replacement +
-          result.slice(match.index + matchedText.length);
+          result.slice(0, span.start) + replacement + result.slice(span.end);
         continue;
       }
     }
 
-    // 2. Direct exact match fallback (for multi-word phrases)
-    if (rawQuote.includes(" ") && result.includes(escapedQuote)) {
-      matchedHlIds.add(hl.id);
-      const replacement = `<mark class="pdf-highlight" data-type="${hl.type}" style="--hl-color: ${hl.color}; background-color: ${hl.color};" data-hl-id="${hl.id}" tabindex="0">${escapedQuote}${pinBadge}${tooltipHtml}</mark>`;
-      result = result.replace(escapedQuote, replacement);
-      continue;
+    // 2. Direct exact match fallback (for multi-word phrases, strictly outside HTML markup)
+    if (rawQuote.includes(" ")) {
+      const span = findMatchOutsideHtmlMarkup(result, (segment) => {
+        const idx = segment.indexOf(escapedQuote);
+        return idx !== -1 ? { index: idx, length: escapedQuote.length } : null;
+      });
+      if (span) {
+        matchedHlIds.add(hl.id);
+        const replacement = `<mark class="pdf-highlight" data-type="${hl.type}" style="--hl-color: ${hl.color}; background-color: ${hl.color};" data-hl-id="${hl.id}" tabindex="0">${escapedQuote}${pinBadge}${tooltipHtml}</mark>`;
+        result =
+          result.slice(0, span.start) + replacement + result.slice(span.end);
+        continue;
+      }
     }
 
     // 3. Kerning-tolerant whitespace-collapsed index-mapped fallback

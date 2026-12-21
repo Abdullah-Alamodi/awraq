@@ -1,6 +1,6 @@
 [package]
 name = "awraq"
-version = "0.1.0"
+version = "0.1.1"
 description = "Awraq (أوراق) - Minimalist, high-performance academic PDF reader and LLM annotation exporter"
 authors = ["Awraq Research Contributors"]
 license = "MIT OR Apache-2.0"

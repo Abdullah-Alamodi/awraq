@@ -329,7 +329,7 @@ export const HighlightPopover: React.FC<HighlightPopoverProps> = ({
                 title={swatch.label}
                 onClick={() => onColorChange(swatch.hex)}
                 style={{ backgroundColor: swatch.hex }}
-                className={`flex h-4.5 w-4.5 items-center justify-center rounded-full border border-[#37352F]/15 transition-transform hover:scale-110 dark:border-white/20 ${
+                className={`flex h-[18px] w-[18px] items-center justify-center rounded-full border border-[#37352F]/15 transition-transform hover:scale-110 dark:border-white/20 ${
                   isSelected
                     ? "ring-2 ring-[#37352F] ring-offset-1 ring-offset-white scale-110 dark:ring-[#D4D4D4] dark:ring-offset-[#262626]"
                     : ""
@@ -358,7 +358,7 @@ export const HighlightPopover: React.FC<HighlightPopoverProps> = ({
               type="button"
               onClick={() => colorPickerInputRef.current?.click()}
               title={t("popover.addCustomColor", "Add custom highlight color")}
-              className="flex h-4.5 w-4.5 items-center justify-center rounded-full border border-dashed border-[#A3A19C] bg-[#F7F6F3] text-[#787774] transition hover:scale-110 hover:border-[#37352F] dark:border-[#5C5C5C] dark:bg-[#1F1F1F] dark:text-[#9B9A97]"
+              className="flex h-[18px] w-[18px] items-center justify-center rounded-full border border-dashed border-[#A3A19C] bg-[#F7F6F3] text-[#787774] transition hover:scale-110 hover:border-[#37352F] dark:border-[#5C5C5C] dark:bg-[#1F1F1F] dark:text-[#9B9A97]"
             >
               <Plus className="h-2.5 w-2.5" />
             </button>
@@ -407,7 +407,7 @@ export const HighlightPopover: React.FC<HighlightPopoverProps> = ({
                   onClick={() => setDraftType(opt.type)}
                   className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium transition ${
                     active
-                      ? "bg-white text-[#37352F] font-semibold shadow-xs dark:bg-[#333333] dark:text-[#EFEFEF]"
+                      ? "bg-white text-[#37352F] font-semibold shadow-sm dark:bg-[#333333] dark:text-[#EFEFEF]"
                       : "text-[#787774] hover:text-[#37352F] dark:text-[#9B9A97] dark:hover:text-[#E0DFDC]"
                   }`}
                 >
@@ -438,7 +438,7 @@ export const HighlightPopover: React.FC<HighlightPopoverProps> = ({
         <div
           dir={quoteDirection}
           style={{ borderInlineStartColor: selectedColor }}
-          className={`mt-2.5 line-clamp-2 rounded-md border-s-3 bg-[#F7F6F3] px-2.5 py-1.5 text-xs text-[#5A5852] dark:bg-[#1F1F1F] dark:text-[#B4B3AF] ${
+          className={`mt-2.5 line-clamp-2 rounded-md border-s-[3px] bg-[#F7F6F3] px-2.5 py-1.5 text-xs text-[#5A5852] dark:bg-[#1F1F1F] dark:text-[#B4B3AF] ${
             quoteDirection === "rtl"
               ? "font-arabic leading-[1.85] text-right"
               : "font-sans leading-relaxed text-left"

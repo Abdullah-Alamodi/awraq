@@ -41,15 +41,27 @@ Annotations are saved directly in the PDF file, so you can keep your notes with 
 
 ## Download
 
-Awraq is intended for Windows and macOS. Installers will be available on the [Releases page](https://github.com/Abdullah-Alamodi/awraq/releases) once published.
+Awraq is available for Windows and macOS. Download the latest installers from the [Releases page](https://github.com/Abdullah-Alamodi/awraq/releases/latest).
 
-| Platform | Architecture | Installer |
-| --- | --- | --- |
-| Windows 10 / 11 | x64 | `.exe` / `.msi` |
-| macOS | Apple Silicon | `.dmg` |
-| macOS | Intel | `.dmg` |
+| Platform | Architecture | Installer | Installation / Notes |
+| --- | --- | --- | --- |
+| Windows 10 / 11 | x64 | `.exe` / `.msi` / `.msix` | Run the installer directly (or install via Microsoft Store) |
+| macOS | Apple Silicon (`aarch64`) | `.dmg` | Drag to `Applications`, then run the Terminal commands below |
+| macOS | Intel (`x64`) | `.dmg` | Drag to `Applications`, then run the Terminal commands below |
 
-Until installers are published, you can build Awraq from source.
+### Installing on macOS
+
+Because Awraq is open-source and not yet notarized with a paid Apple Developer certificate, macOS Gatekeeper may warn that the app is "damaged" or from an "unidentified developer". To install and launch it:
+
+1. Open the `.dmg` file and drag **Awraq.app** into **Applications**.
+2. Open **Terminal** and run the following commands to clear quarantine and apply a local ad-hoc signature:
+
+```bash
+xattr -cr /Applications/Awraq.app
+codesign --force --deep --sign - /Applications/Awraq.app
+```
+
+3. Launch **Awraq** normally from `Applications` or Spotlight.
 
 ## Build from source
 

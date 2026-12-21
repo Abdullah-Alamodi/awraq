@@ -530,6 +530,35 @@ export const PDFPageCanvas: React.FC<PDFPageCanvasProps> = ({
   const activeSelectionRects =
     liveDragRects.length > 0 ? liveDragRects : pendingSelectionRects;
 
+  // Finalize freehand ink stroke or cancel drag selection if mouse is released outside this page
+  useEffect(() => {
+    const handleWindowMouseUp = (e: MouseEvent) => {
+      if (inkPointsRef.current) {
+        const finalized = inkPointsRef.current;
+        inkPointsRef.current = null;
+        setLiveInkPoints([]);
+        if (finalized.length >= 2) {
+          onCreateInkStroke(pageNumber, finalized);
+        }
+        return;
+      }
+
+      if (dragStartRef.current) {
+        const target = e.target as Node | null;
+        if (
+          pageContainerRef.current &&
+          (!target || !pageContainerRef.current.contains(target))
+        ) {
+          dragStartRef.current = null;
+          setLiveDragRects([]);
+        }
+      }
+    };
+
+    window.addEventListener("mouseup", handleWindowMouseUp);
+    return () => window.removeEventListener("mouseup", handleWindowMouseUp);
+  }, [pageNumber, onCreateInkStroke]);
+
   const cursorClass =
     activeTool === "ink" || activeTool === "note"
       ? "cursor-crosshair"

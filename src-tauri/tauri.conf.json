@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Awraq",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "identifier": "com.awraq.research.reader",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -30,6 +30,7 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "publisher": "Abdullah Alamodi",
     "icon": [
       "icons/32x32.png",
       "icons/64x64.png",

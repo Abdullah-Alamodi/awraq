@@ -19,6 +19,7 @@ import {
 import { AnnotationQuickPopup } from "./AnnotationQuickPopup";
 import {
   batchImportFromFileList,
+  batchImportFromPaths,
   batchImportViaDialog,
   extractPdfOutline,
   importSinglePdfBytes,
@@ -32,10 +33,11 @@ import {
   useAppStore,
 } from "../../store/useAppStore";
 import { useLibraryStore } from "../../store/useLibraryStore";
-import type {
-  AnnotationType,
-  HighlightColor,
-  NormalizedPoint,
+import {
+  isTauriRuntime,
+  type AnnotationType,
+  type HighlightColor,
+  type NormalizedPoint,
 } from "../../services/annotationTypes";
 
 export const PDFViewer: React.FC = () => {
@@ -479,6 +481,59 @@ export const PDFViewer: React.FC = () => {
     }
   };
 
+  // Native Tauri v2 drag-and-drop (browser HTML5 FileList drop events do not carry paths on desktop)
+  useEffect(() => {
+    if (!isTauriRuntime()) return;
+    let cancelled = false;
+    let unlisten: (() => void) | undefined;
+
+    (async () => {
+      try {
+        const { getCurrentWebview } = await import("@tauri-apps/api/webview");
+        const fn = await getCurrentWebview().onDragDropEvent(async (event) => {
+          if (cancelled) return;
+          const payload = event.payload;
+          if (payload.type === "enter" || payload.type === "over") {
+            setIsDraggingOver(true);
+          } else if (payload.type === "leave") {
+            setIsDraggingOver(false);
+          } else if (payload.type === "drop") {
+            setIsDraggingOver(false);
+            if (!payload.paths || payload.paths.length === 0) return;
+            const result = await batchImportFromPaths(
+              payload.paths,
+              useLibraryStore.getState().papers
+            );
+            registerImportedPapers(result.imported, result.deduplicated);
+            const first = result.imported[0] ?? result.deduplicated[0];
+            if (first) {
+              await addOrSelectPaper(first);
+            }
+            if (result.deduplicated.length > 0) {
+              showStatusBanner(
+                t("library.deduplicatedNotice", {
+                  count: result.deduplicated.length,
+                })
+              );
+            }
+          }
+        });
+        if (cancelled) {
+          fn();
+        } else {
+          unlisten = fn;
+        }
+      } catch (err) {
+        console.debug("[Awraq] Native drag-drop listener unavailable:", err);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      if (unlisten) unlisten();
+    };
+  }, [registerImportedPapers, addOrSelectPaper, showStatusBanner, t]);
+
   const pageNumbers = useMemo(() => {
     if (!pdfDoc) return [];
     return Array.from({ length: pdfDoc.numPages }, (_, idx) => idx + 1);
@@ -525,6 +580,7 @@ export const PDFViewer: React.FC = () => {
       {/* Floating Popover for Creating New Selection / Note / FreeText */}
       {pendingSelection && (
         <HighlightPopover
+          key={`${pendingSelection.pageNumber}-${pendingSelection.type}-${pendingSelection.anchorX}-${pendingSelection.anchorY}`}
           selection={pendingSelection}
           selectedColor={activeColor}
           onColorChange={(c) => setActiveColor(c)}

@@ -178,7 +178,7 @@ export const HighlightOverlay: React.FC<HighlightOverlayProps> = ({
                 borderColor: hl.color || "#fde047",
                 fontSize: `${fontPx}px`,
               }}
-              className={`pointer-events-auto absolute cursor-pointer rounded-md border px-2 py-1 font-sans leading-snug text-slate-900 shadow-xs backdrop-blur-[1px] transition dark:bg-slate-900/80 dark:text-slate-100 ${
+              className={`pointer-events-auto absolute cursor-pointer rounded-md border px-2 py-1 font-sans leading-snug text-slate-900 shadow-sm backdrop-blur-[1px] transition dark:bg-slate-900/80 dark:text-slate-100 ${
                 textDir === "rtl" ? "font-arabic text-right" : "text-left"
               } ${
                 isActive

@@ -200,6 +200,14 @@ export const TopNavbar: React.FC = () => {
     e.stopPropagation();
     if (!isTauriRuntime()) return;
     try {
+      const {
+        activePaperId: pid,
+        saveState: st,
+        saveActivePdfNow: saveNow,
+      } = useLibraryStore.getState();
+      if (pid && st === "dirty" && useAppStore.getState().autoSaveEnabled) {
+        await saveNow(false);
+      }
       const { getCurrentWindow } = await import("@tauri-apps/api/window");
       await getCurrentWindow().close();
     } catch {
@@ -207,12 +215,18 @@ export const TopNavbar: React.FC = () => {
     }
   };
 
+  const isMac =
+    typeof navigator !== "undefined" &&
+    /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent);
+
   const noDragStyle = { WebkitAppRegion: "no-drag" } as React.CSSProperties;
 
   return (
     <header
       data-tauri-drag-region
-      onDoubleClick={handleToggleMaximize}
+      onDoubleClick={(e) => {
+        if (e.target === e.currentTarget) void handleToggleMaximize();
+      }}
       style={{ WebkitAppRegion: "drag" } as React.CSSProperties}
       className="z-40 flex h-11 shrink-0 select-none items-center justify-between gap-2 border-b border-[#EAE9E4] bg-[#F7F6F3] px-3 transition-colors duration-200 dark:border-[#2E2E2E] dark:bg-[#202020]"
     >
@@ -461,7 +475,7 @@ export const TopNavbar: React.FC = () => {
                   <span>{t("inspector.saveToPdf", "Save to PDF File")}</span>
                 </span>
                 <span className="font-mono text-[10px] text-[#918F8A]">
-                  Ctrl+S
+                  {isMac ? "⌘S" : "Ctrl+S"}
                 </span>
               </button>
 
