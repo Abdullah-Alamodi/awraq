@@ -4,13 +4,13 @@ import * as pdfjsLib from "pdfjs-dist";
 import {
   FilePlus2,
   PenTool,
-  Sparkles,
   StickyNote,
   Type,
   UploadCloud,
   X,
 } from "lucide-react";
-import logoBoth from "../../assets/logo-both.png";
+import logoEn from "../../assets/logo-en.png";
+import logoAr from "../../assets/logo-ar.png";
 import { PDFPageCanvas } from "./PDFPageCanvas";
 import {
   HighlightPopover,
@@ -22,11 +22,9 @@ import {
   batchImportFromPaths,
   batchImportViaDialog,
   extractPdfOutline,
-  importSinglePdfBytes,
   loadPaperBinary,
 } from "../../services/pdfManager";
 import { extractStructuredPageModels } from "../../services/pdfStructureExtractor";
-import { generateSampleAcademicPdfBytes } from "../../services/samplePaper";
 import { extractPdfAnnotations } from "../../services/pdfAnnotator";
 import {
   DEFAULT_HIGHLIGHT_COLORS,
@@ -45,6 +43,7 @@ export const PDFViewer: React.FC = () => {
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const lastHandledReloadNonceRef = useRef<number>(0);
 
+  const language = useAppStore((s) => s.language);
   const zoom = useAppStore((s) => s.zoom);
   const setZoom = useAppStore((s) => s.setZoom);
   const zoomIn = useAppStore((s) => s.zoomIn);
@@ -430,16 +429,6 @@ export const PDFViewer: React.FC = () => {
     [activePaper, activeColor, inkStrokeWidth, addHighlight, setActiveHighlightId]
   );
 
-  const handleLoadSamplePaper = async () => {
-    const sampleBytes = generateSampleAcademicPdfBytes();
-    const { paper } = await importSinglePdfBytes(
-      sampleBytes,
-      "Awraq_Semantic_XML_Annotation_Architecture.pdf",
-      useLibraryStore.getState().papers
-    );
-    await addOrSelectPaper(paper);
-  };
-
   const handleDialogImport = async () => {
     const result = await batchImportViaDialog(useLibraryStore.getState().papers);
     if (!result) return;
@@ -606,41 +595,33 @@ export const PDFViewer: React.FC = () => {
       {/* Empty Library / No Selected Paper State */}
       {!activePaper && !loadingPdf && (
         <div className="flex h-full flex-col items-center justify-center px-6 text-center">
-          <div className="max-w-md rounded-xl border border-[#E7E5DF] bg-[#FCFBF9] p-8 shadow-sm dark:border-[#2F2F2F] dark:bg-[#222222]">
+          <div className="w-full max-w-md rounded-2xl border border-[#E7E5DF] bg-[#FCFBF9] px-8 py-9 shadow-sm dark:border-[#2F2F2F] dark:bg-[#222222]">
             <img
-              src={logoBoth}
-              alt="Awraq أوراق"
-              className="mx-auto mb-5 h-20 w-auto object-contain opacity-90 dark:invert dark:opacity-90"
+              src={language === "ar" ? logoAr : logoEn}
+              alt={t("app.name")}
+              className="mx-auto mb-6 h-10 w-auto object-contain opacity-90 dark:invert dark:opacity-90"
             />
-            <h2 className="text-lg font-semibold text-[#37352F] dark:text-[#E0DFDC]">
+            <h2 className="text-base font-semibold text-[#37352F] dark:text-[#E0DFDC]">
               {t("viewer.emptyTitle")}
             </h2>
-            <p className="mt-2 text-xs leading-relaxed text-[#787774] dark:text-[#9B9A97]">
+            <p className="mt-2 text-[13px] leading-relaxed text-[#787774] dark:text-[#9B9A97]">
               {t("viewer.emptySubtitle")}
             </p>
 
-            <div className="mt-6 flex flex-col gap-2.5 sm:flex-row sm:justify-center">
+            <div className="mt-6 flex justify-center">
               <button
                 type="button"
                 onClick={handleDialogImport}
-                className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#37352F] px-4 py-2 text-xs font-medium text-white transition hover:bg-[#2A2823] dark:bg-[#D4D4D4] dark:text-[#191919] dark:hover:bg-white"
+                className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#37352F] px-5 py-2.5 text-xs font-medium text-white transition hover:bg-[#2A2823] dark:bg-[#D4D4D4] dark:text-[#191919] dark:hover:bg-white"
               >
                 <FilePlus2 className="h-4 w-4" />
                 <span>{t("library.importBatch")}</span>
               </button>
-
-              <button
-                type="button"
-                onClick={handleLoadSamplePaper}
-                className="inline-flex items-center justify-center gap-2 rounded-lg border border-[#E4E3DE] bg-[#F7F6F3] px-4 py-2 text-xs font-medium text-[#37352F] transition hover:bg-[#EFECE6] dark:border-[#373737] dark:bg-[#2A2A2A] dark:text-[#D4D4D4] dark:hover:bg-[#333333]"
-              >
-                <Sparkles className="h-4 w-4 text-[#5E7D6C] dark:text-[#8DC3A7]" />
-                <span>{t("library.loadSamplePaper")}</span>
-              </button>
             </div>
 
-            <p className="mt-4 text-[11px] text-[#918F8A] dark:text-[#777672]">
-              {t("library.dropHint")}
+            <p className="mt-5 flex items-center justify-center gap-1.5 text-[11.5px] text-[#918F8A] dark:text-[#777672]">
+              <UploadCloud className="h-3.5 w-3.5" />
+              <span>{t("library.dropHint")}</span>
             </p>
           </div>
         </div>
@@ -661,20 +642,13 @@ export const PDFViewer: React.FC = () => {
           <p className="text-xs font-medium text-[#8E3546] dark:text-[#F5BFC8]">
             {loadError}
           </p>
-          <div className="mt-4 flex justify-center gap-2">
+          <div className="mt-4 flex justify-center">
             <button
               type="button"
               onClick={handleDialogImport}
               className="rounded-md bg-[#37352F] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-[#2A2823] dark:bg-[#D4D4D4] dark:text-[#191919]"
             >
               {t("library.importBatch")}
-            </button>
-            <button
-              type="button"
-              onClick={handleLoadSamplePaper}
-              className="rounded-md border border-[#E4E3DE] bg-[#F7F6F3] px-3.5 py-1.5 text-xs font-medium text-[#37352F] hover:bg-[#EFECE6] dark:border-[#373737] dark:bg-[#2A2A2A] dark:text-[#D4D4D4]"
-            >
-              {t("library.loadSamplePaper")}
             </button>
           </div>
         </div>

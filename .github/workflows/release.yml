@@ -344,4 +344,5 @@ jobs:
           identifier: ${{ vars.WINGET_PACKAGE_ID }}
           installers-regex: '_x64_en-US\.msi$'
           release-tag: ${{ needs.create-release.outputs.tag_name }}
+          release-notes-url: https://github.com/${{ github.repository }}/releases/tag/${{ needs.create-release.outputs.tag_name }}
           token: ${{ secrets.WINGET_TOKEN }}

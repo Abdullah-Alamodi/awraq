@@ -2,7 +2,12 @@ import { create } from "zustand";
 import i18n from "../i18n/config";
 import type { PDFOutlineNode } from "../services/pdfManager";
 import {
+  deleteMainTagFromTaxonomy,
+  deleteSubTagFromTaxonomy,
   loadTagTaxonomy,
+  renameMainTagInTaxonomy,
+  renameSubTagInTaxonomy,
+  resetTagTaxonomyToDefaults,
   upsertTagInTaxonomy,
   type AnnotationType,
   type HighlightColor,
@@ -107,6 +112,7 @@ interface AppState {
 
   // Hierarchical Main -> Sub tag taxonomy
   tagTaxonomy: TagCategoryPreset[];
+  tagManagerOpen: boolean;
 
   setLanguage: (lang: AppLanguage) => void;
   toggleLanguage: () => void;
@@ -147,6 +153,19 @@ interface AppState {
   toggleDarkPdfTint: () => void;
   triggerPdfReload: () => void;
   addTagCategory: (main: string, sub?: string | null) => void;
+  setTagManagerOpen: (open: boolean) => void;
+  renameTagCategory: (
+    oldMain: string,
+    newMain: string
+  ) => { oldMain: string; newMain: string } | null;
+  deleteTagCategory: (main: string) => void;
+  renameSubTag: (
+    main: string,
+    oldSub: string,
+    newSub: string
+  ) => { main: string; oldSub: string; newSub: string } | null;
+  deleteSubTag: (main: string, sub: string) => void;
+  resetTagTaxonomy: () => void;
 }
 
 const initialLang: AppLanguage =
@@ -200,6 +219,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   reloadNonce: 0,
 
   tagTaxonomy: loadTagTaxonomy(),
+  tagManagerOpen: false,
 
   setLanguage: (lang) => {
     i18n.changeLanguage(lang);
@@ -384,6 +404,41 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   addTagCategory: (main, sub) => {
     const next = upsertTagInTaxonomy(main, sub);
+    set({ tagTaxonomy: next });
+  },
+
+  setTagManagerOpen: (open) => set({ tagManagerOpen: open }),
+
+  renameTagCategory: (oldMain, newMain) => {
+    const result = renameMainTagInTaxonomy(oldMain, newMain);
+    if (!result) return null;
+    set({ tagTaxonomy: result.taxonomy });
+    return { oldMain: result.oldMain, newMain: result.newMain };
+  },
+
+  deleteTagCategory: (main) => {
+    const next = deleteMainTagFromTaxonomy(main);
+    set({ tagTaxonomy: next });
+  },
+
+  renameSubTag: (main, oldSub, newSub) => {
+    const result = renameSubTagInTaxonomy(main, oldSub, newSub);
+    if (!result) return null;
+    set({ tagTaxonomy: result.taxonomy });
+    return {
+      main: result.main,
+      oldSub: result.oldSub,
+      newSub: result.newSub,
+    };
+  },
+
+  deleteSubTag: (main, sub) => {
+    const next = deleteSubTagFromTaxonomy(main, sub);
+    set({ tagTaxonomy: next });
+  },
+
+  resetTagTaxonomy: () => {
+    const next = resetTagTaxonomyToDefaults();
     set({ tagTaxonomy: next });
   },
 }));

@@ -24,6 +24,7 @@ import {
   Square,
   StickyNote,
   Sun,
+  Tags,
   Type,
   X,
 } from "lucide-react";
@@ -63,6 +64,7 @@ export const TopNavbar: React.FC = () => {
   const toggleAutoSave = useAppStore((s) => s.toggleAutoSave);
   const triggerPdfReload = useAppStore((s) => s.triggerPdfReload);
   const showStatusBanner = useAppStore((s) => s.showStatusBanner);
+  const setTagManagerOpen = useAppStore((s) => s.setTagManagerOpen);
 
   const papers = useLibraryStore((s) => s.papers);
   const activePaperId = useLibraryStore((s) => s.activePaperId);
@@ -79,30 +81,61 @@ export const TopNavbar: React.FC = () => {
 
   const [pageInput, setPageInput] = useState(String(currentPage));
   const [isMaximized, setIsMaximized] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
   const [plusMenuOpen, setPlusMenuOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
 
   const plusMenuRef = useRef<HTMLDivElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const closingRef = useRef(false);
+
+  const isMac =
+    typeof navigator !== "undefined" &&
+    /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent);
+  const isMacTauri = isMac && isTauriRuntime();
 
   useEffect(() => {
     setPageInput(String(currentPage));
   }, [currentPage]);
 
-  // Track Tauri window maximize state
+  // Track Tauri window maximize/fullscreen state and flush auto-save on native close
   useEffect(() => {
     if (!isTauriRuntime()) return;
-    let unlisten: (() => void) | undefined;
+    let unlistenResize: (() => void) | undefined;
+    let unlistenClose: (() => void) | undefined;
     (async () => {
       try {
         const { getCurrentWindow } = await import("@tauri-apps/api/window");
         const appWindow = getCurrentWindow();
         setIsMaximized(await appWindow.isMaximized());
-        unlisten = await appWindow.onResized(async () => {
+        setIsFullscreen(await appWindow.isFullscreen());
+        unlistenResize = await appWindow.onResized(async () => {
           try {
             setIsMaximized(await appWindow.isMaximized());
+            setIsFullscreen(await appWindow.isFullscreen());
           } catch {
             // ignore
+          }
+        });
+        unlistenClose = await appWindow.onCloseRequested(async (event) => {
+          const {
+            activePaperId: pid,
+            saveState: st,
+            saveActivePdfNow: saveNow,
+          } = useLibraryStore.getState();
+          if (
+            !closingRef.current &&
+            pid &&
+            st === "dirty" &&
+            useAppStore.getState().autoSaveEnabled
+          ) {
+            event.preventDefault();
+            closingRef.current = true;
+            try {
+              await saveNow(false);
+            } finally {
+              await appWindow.close();
+            }
           }
         });
       } catch {
@@ -110,7 +143,8 @@ export const TopNavbar: React.FC = () => {
       }
     })();
     return () => {
-      if (unlisten) unlisten();
+      if (unlistenResize) unlistenResize();
+      if (unlistenClose) unlistenClose();
     };
   }, []);
 
@@ -215,10 +249,6 @@ export const TopNavbar: React.FC = () => {
     }
   };
 
-  const isMac =
-    typeof navigator !== "undefined" &&
-    /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent);
-
   const noDragStyle = { WebkitAppRegion: "no-drag" } as React.CSSProperties;
 
   return (
@@ -227,7 +257,12 @@ export const TopNavbar: React.FC = () => {
       onDoubleClick={(e) => {
         if (e.target === e.currentTarget) void handleToggleMaximize();
       }}
-      style={{ WebkitAppRegion: "drag" } as React.CSSProperties}
+      style={
+        {
+          WebkitAppRegion: "drag",
+          ...(isMacTauri && !isFullscreen ? { paddingLeft: 78 } : {}),
+        } as React.CSSProperties
+      }
       className="z-40 flex h-11 shrink-0 select-none items-center justify-between gap-2 border-b border-[#EAE9E4] bg-[#F7F6F3] px-3 transition-colors duration-200 dark:border-[#2E2E2E] dark:bg-[#202020]"
     >
       {/* Left: Library Toggle + Official Brand Logo + Breadcrumb Title */}
@@ -509,6 +544,18 @@ export const TopNavbar: React.FC = () => {
 
               <button
                 type="button"
+                onClick={() => {
+                  setPlusMenuOpen(false);
+                  setTagManagerOpen(true);
+                }}
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-start transition hover:bg-[#F3F2EE] dark:hover:bg-[#303030]"
+              >
+                <Tags className="h-3.5 w-3.5 text-[#787774] dark:text-[#9B9A97]" />
+                <span>{t("tags.manageLabels", "Manage Labels")}</span>
+              </button>
+
+              <button
+                type="button"
                 onClick={toggleAutoSave}
                 className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-start transition hover:bg-[#F3F2EE] dark:hover:bg-[#303030]"
               >
@@ -623,8 +670,8 @@ export const TopNavbar: React.FC = () => {
           )}
         </IconButton>
 
-        {/* Native Tauri Window Controls */}
-        {isTauriRuntime() && (
+        {/* Native Tauri Window Controls (Windows / Linux frameless mode) */}
+        {isTauriRuntime() && !isMac && (
           <div className="ms-1 flex items-center gap-0.5 border-s border-[#EAE9E4] ps-1.5 dark:border-[#2E2E2E]">
             <button
               type="button"

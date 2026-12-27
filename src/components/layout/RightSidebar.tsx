@@ -12,6 +12,7 @@ import {
   Plus,
   StickyNote,
   Strikethrough,
+  Tags,
   Trash2,
   Type,
   Underline,
@@ -65,6 +66,7 @@ export const RightSidebar: React.FC = () => {
   const structuredPages = useAppStore((s) => s.structuredPages);
   const customColors = useAppStore((s) => s.customColors);
   const addCustomColor = useAppStore((s) => s.addCustomColor);
+  const setTagManagerOpen = useAppStore((s) => s.setTagManagerOpen);
 
   const allSwatches = useMemo<ColorSwatchOption[]>(() => {
     const seen = new Set<string>();
@@ -240,8 +242,16 @@ export const RightSidebar: React.FC = () => {
   if (!activePaper) {
     return (
       <aside className="flex h-full w-[300px] shrink-0 select-none flex-col border-s border-[#EAE9E4] bg-[#F7F6F3] p-4 text-[#37352F] transition-colors duration-200 dark:border-[#2E2E2E] dark:bg-[#202020] dark:text-[#D4D4D4]">
-        <div className="border-b border-[#EAE9E4] pb-3 text-xs font-semibold text-[#37352F] dark:border-[#2E2E2E] dark:text-[#E0DFDC]">
-          {t("inspector.commentsHeader", "Comments")}
+        <div className="flex items-center justify-between border-b border-[#EAE9E4] pb-3 text-xs font-semibold text-[#37352F] dark:border-[#2E2E2E] dark:text-[#E0DFDC]">
+          <span>{t("inspector.commentsHeader", "Comments")}</span>
+          <button
+            type="button"
+            onClick={() => setTagManagerOpen(true)}
+            title={t("tags.manageLabels", "Manage Labels")}
+            className="rounded-md p-1 text-[#787774] transition hover:bg-[#EFECE6] hover:text-[#37352F] dark:text-[#9B9A97] dark:hover:bg-[#2C2C2C] dark:hover:text-[#E0DFDC]"
+          >
+            <Tags className="h-3.5 w-3.5" />
+          </button>
         </div>
         <div className="mt-10 px-2 text-center text-xs leading-relaxed text-[#918F8A] dark:text-[#7A7975]">
           {t("inspector.noAnnotations")}
@@ -267,6 +277,15 @@ export const RightSidebar: React.FC = () => {
         </div>
 
         <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setTagManagerOpen(true)}
+            title={t("tags.manageLabels", "Manage Labels")}
+            className="rounded-md p-1 text-[#787774] transition hover:bg-[#EFECE6] hover:text-[#37352F] dark:text-[#9B9A97] dark:hover:bg-[#2C2C2C] dark:hover:text-[#E0DFDC]"
+          >
+            <Tags className="h-3.5 w-3.5" />
+          </button>
+
           <button
             type="button"
             onClick={() => setShowPreview((p) => !p)}

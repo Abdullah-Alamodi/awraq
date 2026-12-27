@@ -45,9 +45,20 @@ Awraq is available for Windows and macOS. Download the latest installers from th
 
 | Platform | Architecture | Installer | Installation / Notes |
 | --- | --- | --- | --- |
-| Windows 10 / 11 | x64 | `.exe` / `.msi` / `.msix` | Run the installer directly (or install via Microsoft Store) |
+| Windows 10 / 11 | x64 | [Microsoft Store](https://apps.microsoft.com/detail/9N8T7Q8B0TRF) / `.exe` / `.msi` | Recommended: Store or `winget` (auto-signed & auto-updated) |
 | macOS | Apple Silicon (`aarch64`) | `.dmg` | Drag to `Applications`, then run the Terminal commands below |
 | macOS | Intel (`x64`) | `.dmg` | Drag to `Applications`, then run the Terminal commands below |
+
+### Installing on Windows
+
+- **Microsoft Store (recommended):** [Install Awraq from Microsoft Store](https://apps.microsoft.com/detail/9N8T7Q8B0TRF) — signed by Microsoft with automatic updates.
+- **WinGet:** Install or update directly from PowerShell or Windows Terminal:
+
+```powershell
+winget install --id 9N8T7Q8B0TRF --source msstore
+```
+
+- **Direct installers:** `.exe` and `.msi` installers are also available on the [Releases page](https://github.com/Abdullah-Alamodi/awraq/releases/latest).
 
 ### Installing on macOS
 

@@ -47,9 +47,24 @@
 
 | نظام التشغيل | المعالج | صيغة التثبيت | التثبيت والملاحظات |
 | --- | --- | --- | --- |
-| Windows 10 / 11 | x64 | `.exe` / `.msi` / `.msix` | تشغيل المثبّت مباشرة (أو عبر Microsoft Store) |
+| Windows 10 / 11 | x64 | [Microsoft Store](https://apps.microsoft.com/detail/9N8T7Q8B0TRF) / `.exe` / `.msi` | موصى به: المتجر أو `winget` (موقّع وتحديثات تلقائية) |
 | macOS | Apple Silicon (`aarch64`) | `.dmg` | اسحب التطبيق إلى `Applications` ثم نفّذ أوامر Terminal أدناه |
 | macOS | Intel (`x64`) | `.dmg` | اسحب التطبيق إلى `Applications` ثم نفّذ أوامر Terminal أدناه |
+
+### التثبيت على Windows
+
+- **Microsoft Store (موصى به):** [تثبيت أوراق من متجر مايكروسوفت](https://apps.microsoft.com/detail/9N8T7Q8B0TRF) — موقّع من مايكروسوفت مع تحديثات تلقائية.
+- **WinGet:** يمكنك التثبيت أو التحديث عبر PowerShell أو Windows Terminal:
+
+<div dir="ltr">
+
+```powershell
+winget install --id 9N8T7Q8B0TRF --source msstore
+```
+
+</div>
+
+- **التثبيت المباشر:** تتوفر أيضاً ملفات التثبيت `.exe` و`.msi` في [صفحة الإصدارات](https://github.com/Abdullah-Alamodi/awraq/releases/latest).
 
 ### التثبيت على macOS
 

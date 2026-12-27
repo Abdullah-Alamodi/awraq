@@ -50,6 +50,15 @@ foreach ($iconName in $iconFiles) {
   }
 }
 
+$msixTargetSizes = @(16, 20, 24, 30, 32, 36, 40, 44, 48, 60, 64, 72, 80, 96, 256)
+$msixIconsDir = "src-tauri/icons/msix"
+foreach ($size in $msixTargetSizes) {
+  $srcTargetIcon = Join-Path $msixIconsDir "Square44x44Logo.targetsize-$size.png"
+  if (-not (Test-Path -LiteralPath $srcTargetIcon)) {
+    throw "Required MSIX targetsize icon missing: '$srcTargetIcon'"
+  }
+}
+
 $sdkRoot = "C:\Program Files (x86)\Windows Kits\10\bin"
 if (-not (Test-Path -LiteralPath $sdkRoot)) {
   throw "Windows 10/11 SDK bin directory not found at '$sdkRoot'."
@@ -59,14 +68,18 @@ $sdkBinDir = Get-ChildItem -LiteralPath $sdkRoot -Directory |
   Where-Object { $_.Name -match '^\d+\.\d+\.\d+\.\d+$' } |
   Sort-Object { [version]$_.Name } -Descending |
   ForEach-Object { Join-Path $_.FullName "x64" } |
-  Where-Object { Test-Path -LiteralPath (Join-Path $_ "makeappx.exe") } |
+  Where-Object {
+    (Test-Path -LiteralPath (Join-Path $_ "makeappx.exe")) -and
+    (Test-Path -LiteralPath (Join-Path $_ "makepri.exe"))
+  } |
   Select-Object -First 1
 
 if (-not $sdkBinDir) {
-  throw "Could not locate makeappx.exe under '$sdkRoot\*\x64'."
+  throw "Could not locate makeappx.exe and makepri.exe under '$sdkRoot\*\x64'."
 }
 
 $makeappx = Join-Path $sdkBinDir "makeappx.exe"
+$makepri = Join-Path $sdkBinDir "makepri.exe"
 $signtool = Join-Path $sdkBinDir "signtool.exe"
 
 if (-not (Test-Path -LiteralPath $OutputDir)) {
@@ -77,6 +90,7 @@ $msixFileName = "Awraq_${threePartVersion}_x64.msix"
 $msixPath = Join-Path $resolvedOutputDir $msixFileName
 
 $stagingDir = Join-Path ([System.IO.Path]::GetTempPath()) ("awraq-msix-stage-" + [System.Guid]::NewGuid().ToString("N"))
+$priConfigPath = Join-Path ([System.IO.Path]::GetTempPath()) ("awraq-priconfig-" + [System.Guid]::NewGuid().ToString("N") + ".xml")
 
 try {
   $assetsDir = Join-Path $stagingDir "Assets"
@@ -85,6 +99,12 @@ try {
   Copy-Item -LiteralPath $ExePath -Destination (Join-Path $stagingDir "awraq.exe") -Force
   foreach ($iconName in $iconFiles) {
     Copy-Item -LiteralPath (Join-Path "src-tauri/icons" $iconName) -Destination (Join-Path $assetsDir $iconName) -Force
+  }
+  foreach ($size in $msixTargetSizes) {
+    $srcTargetIcon = Join-Path $msixIconsDir "Square44x44Logo.targetsize-$size.png"
+    Copy-Item -LiteralPath $srcTargetIcon -Destination (Join-Path $assetsDir "Square44x44Logo.targetsize-$size.png") -Force
+    Copy-Item -LiteralPath $srcTargetIcon -Destination (Join-Path $assetsDir "Square44x44Logo.targetsize-${size}_altform-unplated.png") -Force
+    Copy-Item -LiteralPath $srcTargetIcon -Destination (Join-Path $assetsDir "Square44x44Logo.targetsize-${size}_altform-lightunplated.png") -Force
   }
 
   $escapedPackageName = [System.Security.SecurityElement]::Escape($PackageName)
@@ -146,6 +166,38 @@ try {
   $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
   [System.IO.File]::WriteAllText((Join-Path $stagingDir "AppxManifest.xml"), $manifestXml, $utf8NoBom)
 
+  Write-Host "Generating PRI config with $makepri ..."
+  & $makepri createconfig /cf $priConfigPath /dq en-US /pv 10.0.0 /o
+  if ($LASTEXITCODE -ne 0) {
+    throw "makepri.exe createconfig failed with exit code $LASTEXITCODE."
+  }
+
+  # Remove autoResourcePackage elements so makepri emits a single unified resources.pri
+  [xml]$priXml = Get-Content -LiteralPath $priConfigPath -Raw
+  $packagingNodes = $priXml.SelectNodes("//packaging")
+  foreach ($pkgNode in $packagingNodes) {
+    $autoNodes = @($pkgNode.SelectNodes("./autoResourcePackage"))
+    foreach ($autoNode in $autoNodes) {
+      [void]$pkgNode.RemoveChild($autoNode)
+    }
+  }
+  $priXml.Save($priConfigPath)
+
+  $resourcesPriPath = Join-Path $stagingDir "resources.pri"
+  Write-Host "Generating resources.pri with $makepri ..."
+  & $makepri new /pr $stagingDir /cf $priConfigPath /in $PackageName /of $resourcesPriPath /o
+  if ($LASTEXITCODE -ne 0) {
+    throw "makepri.exe new failed with exit code $LASTEXITCODE."
+  }
+  if (-not (Test-Path -LiteralPath $resourcesPriPath)) {
+    throw "Expected resources.pri was not created at '$resourcesPriPath'."
+  }
+  $splitPriFiles = @(Get-ChildItem -LiteralPath $stagingDir -Filter "resources.*.pri")
+  if ($splitPriFiles.Count -gt 0) {
+    $names = ($splitPriFiles | ForEach-Object { $_.Name }) -join ", "
+    throw "Unexpected split PRI files generated in staging directory: $names"
+  }
+
   Write-Host "Packing MSIX with $makeappx ..."
   & $makeappx pack /d $stagingDir /p $msixPath /o /nv
   if ($LASTEXITCODE -ne 0) {
@@ -169,5 +221,8 @@ try {
 } finally {
   if (Test-Path -LiteralPath $stagingDir) {
     Remove-Item -LiteralPath $stagingDir -Recurse -Force -ErrorAction SilentlyContinue
+  }
+  if (Test-Path -LiteralPath $priConfigPath) {
+    Remove-Item -LiteralPath $priConfigPath -Force -ErrorAction SilentlyContinue
   }
 }

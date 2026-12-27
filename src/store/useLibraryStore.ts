@@ -4,6 +4,7 @@ import {
   generateId,
   isWritableDiskPath,
   loadRecentPapers,
+  renameTagPaths,
   saveRecentPapers,
   type CreateHighlightInput,
   type HighlightRecord,
@@ -55,6 +56,12 @@ interface LibraryState {
     updates: UpdateHighlightInput
   ) => Promise<void>;
   removeHighlight: (highlightId: string) => Promise<void>;
+  renameTagAcrossActiveHighlights: (
+    oldMain: string,
+    newMain: string,
+    oldSub?: string | null,
+    newSub?: string | null
+  ) => void;
 
   saveActivePdfNow: (interactiveIfVirtual?: boolean) => Promise<boolean>;
   saveActivePdfAs: () => Promise<boolean>;
@@ -439,6 +446,74 @@ export const useLibraryStore = create<LibraryState>((set, get) => {
         saveError: null,
       }));
       scheduleDebouncedAutoSave();
+    },
+
+    renameTagAcrossActiveHighlights: (oldMain, newMain, oldSub, newSub) => {
+      const state = get();
+      let anyChanged = false;
+
+      const nextHighlights = state.highlights.map((hl) => {
+        const prevNames = hl.tags.map((t) => t.name);
+        const nextNames = renameTagPaths(
+          prevNames,
+          oldMain,
+          newMain,
+          oldSub,
+          newSub
+        );
+        const unchanged =
+          nextNames.length === prevNames.length &&
+          nextNames.every((name, idx) => name === prevNames[idx]);
+        if (unchanged) return hl;
+        anyChanged = true;
+        return {
+          ...hl,
+          tags: dedupeTags(nextNames),
+        };
+      });
+
+      let nextSelectedMain = state.selectedMainTag;
+      let nextSelectedSub = state.selectedSubTag;
+      let filterChanged = false;
+
+      const oldMainLower = oldMain.trim().toLowerCase();
+      const oldSubLower = oldSub ? oldSub.trim().toLowerCase() : "";
+
+      if (
+        nextSelectedMain &&
+        nextSelectedMain.toLowerCase() === oldMainLower
+      ) {
+        if (oldSubLower && newSub) {
+          if (
+            nextSelectedSub &&
+            nextSelectedSub.toLowerCase() === oldSubLower &&
+            nextSelectedSub !== newSub
+          ) {
+            nextSelectedSub = newSub;
+            filterChanged = true;
+          }
+        } else if (newMain && nextSelectedMain !== newMain) {
+          nextSelectedMain = newMain;
+          filterChanged = true;
+        }
+      }
+
+      if (anyChanged) {
+        mutationCounter++;
+        set({
+          highlights: nextHighlights,
+          selectedMainTag: nextSelectedMain,
+          selectedSubTag: nextSelectedSub,
+          saveState: "dirty",
+          saveError: null,
+        });
+        scheduleDebouncedAutoSave();
+      } else if (filterChanged) {
+        set({
+          selectedMainTag: nextSelectedMain,
+          selectedSubTag: nextSelectedSub,
+        });
+      }
     },
 
     saveActivePdfNow: async (interactiveIfVirtual = false) => {

@@ -3,6 +3,7 @@ import { TopNavbar } from "./TopNavbar";
 import { LeftSidebar } from "./LeftSidebar";
 import { RightSidebar } from "./RightSidebar";
 import { PDFViewer } from "../pdf/PDFViewer";
+import { TagManagerModal } from "../ui/TagManagerModal";
 import { useAppStore } from "../../store/useAppStore";
 import { useLibraryStore } from "../../store/useLibraryStore";
 
@@ -100,6 +101,8 @@ export const AppLayout: React.FC = () => {
           </div>
         </div>
       </div>
+
+      <TagManagerModal />
     </div>
   );
 };

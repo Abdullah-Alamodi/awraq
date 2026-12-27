@@ -6,18 +6,15 @@ import {
   FileText,
   Plus,
   Search,
-  Sparkles,
   Trash2,
 } from "lucide-react";
 import { useAppStore } from "../../store/useAppStore";
 import { useLibraryStore } from "../../store/useLibraryStore";
 import {
   batchImportViaDialog,
-  importSinglePdfBytes,
   type PDFOutlineNode,
 } from "../../services/pdfManager";
 import { detectTextDirection } from "../../services/arabicTextUtils";
-import { generateSampleAcademicPdfBytes } from "../../services/samplePaper";
 
 export const LeftSidebar: React.FC = () => {
   const { t } = useTranslation();
@@ -72,16 +69,6 @@ export const LeftSidebar: React.FC = () => {
         })
       );
     }
-  };
-
-  const handleLoadSample = async () => {
-    const bytes = generateSampleAcademicPdfBytes();
-    const { paper } = await importSinglePdfBytes(
-      bytes,
-      "Awraq_Semantic_XML_Annotation_Architecture.pdf",
-      useLibraryStore.getState().papers
-    );
-    await addOrSelectPaper(paper);
   };
 
   const toggleOutlineNode = (key: string, e: React.MouseEvent) => {
@@ -202,17 +189,25 @@ export const LeftSidebar: React.FC = () => {
 
           {filteredPapers.length === 0 ? (
             <div className="px-2 py-4 text-center">
-              <p className="text-[11.5px] text-[#918F8A] dark:text-[#7A7975]">
-                {t("library.noPapersTitle")}
-              </p>
-              <button
-                type="button"
-                onClick={handleLoadSample}
-                className="mt-2.5 inline-flex items-center gap-1.5 rounded-md border border-[#E4E3DE] bg-white px-2.5 py-1 text-[11px] font-medium text-[#37352F] transition hover:bg-[#EFECE6] dark:border-[#343434] dark:bg-[#2A2A2A] dark:text-[#D4D4D4] dark:hover:bg-[#333333]"
-              >
-                <Sparkles className="h-3 w-3 text-[#5E7D6C] dark:text-[#8DC3A7]" />
-                <span>{t("library.loadSamplePaper")}</span>
-              </button>
+              {papers.length === 0 ? (
+                <>
+                  <p className="text-[11.5px] text-[#918F8A] dark:text-[#7A7975]">
+                    {t("library.noPapersTitle")}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={handleBatchImport}
+                    className="mt-2.5 inline-flex items-center gap-1.5 rounded-md border border-[#E4E3DE] bg-white px-2.5 py-1 text-[11px] font-medium text-[#37352F] transition hover:bg-[#EFECE6] dark:border-[#343434] dark:bg-[#2A2A2A] dark:text-[#D4D4D4] dark:hover:bg-[#333333]"
+                  >
+                    <Plus className="h-3 w-3" />
+                    <span>{t("library.importBatch")}</span>
+                  </button>
+                </>
+              ) : (
+                <p className="text-[11.5px] text-[#918F8A] dark:text-[#7A7975]">
+                  {t("library.noMatchingPapers")}
+                </p>
+              )}
             </div>
           ) : (
             <div className="space-y-0.5">

@@ -133,6 +133,7 @@ export const DEFAULT_TAG_HIERARCHY: TagCategoryPreset[] = [
 
 const RECENT_PAPERS_STORAGE_KEY = "awraq_recent_papers_v1";
 const TAG_TAXONOMY_STORAGE_KEY = "awraq_tag_taxonomy_v1";
+const TAG_TAXONOMY_V2_STORAGE_KEY = "awraq_tag_taxonomy_v2";
 
 /**
  * Checks whether the code is running inside a Tauri v2 runtime environment.
@@ -146,7 +147,7 @@ export function isTauriRuntime(): boolean {
 
 /**
  * Returns true when running in Tauri and `filePath` is an actual filesystem path
- * rather than an in-memory sample filename.
+ * rather than an unsaved in-memory filename.
  */
 export function isWritableDiskPath(filePath: string): boolean {
   if (!isTauriRuntime() || !filePath) return false;
@@ -310,32 +311,83 @@ function mergeTaxonomyWithDefaults(
   return Array.from(merged.values());
 }
 
+function cloneDefaultTagHierarchy(): TagCategoryPreset[] {
+  return DEFAULT_TAG_HIERARCHY.map((c) => ({
+    main: c.main,
+    subs: [...c.subs],
+  }));
+}
+
+function sanitizeTagTaxonomy(list: TagCategoryPreset[]): TagCategoryPreset[] {
+  const sanitized = new Map<string, TagCategoryPreset>();
+
+  for (const raw of list) {
+    if (!raw || typeof raw.main !== "string") continue;
+    const main = normalizeTagSegment(raw.main);
+    if (!main) continue;
+    const key = main.toLowerCase();
+    const existing = sanitized.get(key);
+    const target: TagCategoryPreset = existing ?? { main, subs: [] };
+
+    const seenSubs = new Set(target.subs.map((s) => s.toLowerCase()));
+    const subsRaw = Array.isArray(raw.subs) ? raw.subs : [];
+    for (const sRaw of subsRaw) {
+      if (typeof sRaw !== "string") continue;
+      const cleanSub = normalizeTagSegment(sRaw);
+      if (cleanSub && !seenSubs.has(cleanSub.toLowerCase())) {
+        seenSubs.add(cleanSub.toLowerCase());
+        target.subs.push(cleanSub);
+      }
+    }
+
+    if (!existing) {
+      sanitized.set(key, target);
+    }
+  }
+
+  return Array.from(sanitized.values());
+}
+
 export function loadTagTaxonomy(): TagCategoryPreset[] {
   if (typeof localStorage === "undefined") {
-    return DEFAULT_TAG_HIERARCHY.map((c) => ({
-      main: c.main,
-      subs: [...c.subs],
-    }));
+    return cloneDefaultTagHierarchy();
   }
   try {
-    const raw = localStorage.getItem(TAG_TAXONOMY_STORAGE_KEY);
-    if (!raw) {
-      return mergeTaxonomyWithDefaults([]);
+    const rawV2 = localStorage.getItem(TAG_TAXONOMY_V2_STORAGE_KEY);
+    if (rawV2 !== null) {
+      const parsedV2 = JSON.parse(rawV2);
+      if (Array.isArray(parsedV2)) {
+        return sanitizeTagTaxonomy(parsedV2 as TagCategoryPreset[]);
+      }
     }
-    const parsed = JSON.parse(raw);
-    if (Array.isArray(parsed)) {
-      return mergeTaxonomyWithDefaults(parsed as TagCategoryPreset[]);
+  } catch {
+    // Fall through to legacy migration / defaults if v2 is corrupted
+  }
+  try {
+    const rawV1 = localStorage.getItem(TAG_TAXONOMY_STORAGE_KEY);
+    if (rawV1 !== null) {
+      const parsedV1 = JSON.parse(rawV1);
+      if (Array.isArray(parsedV1)) {
+        const migrated = mergeTaxonomyWithDefaults(
+          parsedV1 as TagCategoryPreset[]
+        );
+        saveTagTaxonomy(migrated);
+        return migrated;
+      }
     }
   } catch {
     // Ignore parse errors
   }
-  return mergeTaxonomyWithDefaults([]);
+  return cloneDefaultTagHierarchy();
 }
 
 export function saveTagTaxonomy(categories: TagCategoryPreset[]): void {
   if (typeof localStorage === "undefined") return;
   try {
-    localStorage.setItem(TAG_TAXONOMY_STORAGE_KEY, JSON.stringify(categories));
+    localStorage.setItem(
+      TAG_TAXONOMY_V2_STORAGE_KEY,
+      JSON.stringify(sanitizeTagTaxonomy(categories))
+    );
   } catch {
     // Ignore storage quota errors
   }
@@ -369,4 +421,175 @@ export function upsertTagInTaxonomy(
 
   saveTagTaxonomy(next);
   return next;
+}
+
+export function renameMainTagInTaxonomy(
+  oldMain: string,
+  newMain: string
+): { taxonomy: TagCategoryPreset[]; oldMain: string; newMain: string } | null {
+  const cleanOld = normalizeTagSegment(oldMain);
+  const cleanNew = normalizeTagSegment(newMain);
+  if (!cleanOld || !cleanNew || cleanOld === cleanNew) return null;
+
+  const current = loadTagTaxonomy();
+  const next = current.map((cat) => ({ main: cat.main, subs: [...cat.subs] }));
+  const oldIdx = next.findIndex(
+    (c) => c.main.toLowerCase() === cleanOld.toLowerCase()
+  );
+  if (oldIdx === -1) return null;
+
+  const actualOldMain = next[oldIdx].main;
+  const existingIdx = next.findIndex(
+    (c, idx) =>
+      idx !== oldIdx && c.main.toLowerCase() === cleanNew.toLowerCase()
+  );
+
+  if (existingIdx !== -1) {
+    const target = next[existingIdx];
+    const seenSubs = new Set(target.subs.map((s) => s.toLowerCase()));
+    for (const s of next[oldIdx].subs) {
+      if (!seenSubs.has(s.toLowerCase())) {
+        seenSubs.add(s.toLowerCase());
+        target.subs.push(s);
+      }
+    }
+    target.main = cleanNew;
+    next.splice(oldIdx, 1);
+  } else {
+    next[oldIdx].main = cleanNew;
+  }
+
+  saveTagTaxonomy(next);
+  return { taxonomy: next, oldMain: actualOldMain, newMain: cleanNew };
+}
+
+export function deleteMainTagFromTaxonomy(main: string): TagCategoryPreset[] {
+  const cleanMain = normalizeTagSegment(main);
+  const current = loadTagTaxonomy();
+  if (!cleanMain) return current;
+
+  const next = current
+    .filter((c) => c.main.toLowerCase() !== cleanMain.toLowerCase())
+    .map((c) => ({ main: c.main, subs: [...c.subs] }));
+
+  saveTagTaxonomy(next);
+  return next;
+}
+
+export function renameSubTagInTaxonomy(
+  main: string,
+  oldSub: string,
+  newSub: string
+): {
+  taxonomy: TagCategoryPreset[];
+  main: string;
+  oldSub: string;
+  newSub: string;
+} | null {
+  const cleanMain = normalizeTagSegment(main);
+  const cleanOldSub = normalizeTagSegment(oldSub);
+  const cleanNewSub = normalizeTagSegment(newSub);
+  if (
+    !cleanMain ||
+    !cleanOldSub ||
+    !cleanNewSub ||
+    cleanOldSub === cleanNewSub
+  ) {
+    return null;
+  }
+
+  const current = loadTagTaxonomy();
+  const next = current.map((cat) => ({ main: cat.main, subs: [...cat.subs] }));
+  const cat = next.find(
+    (c) => c.main.toLowerCase() === cleanMain.toLowerCase()
+  );
+  if (!cat) return null;
+
+  const oldSubIdx = cat.subs.findIndex(
+    (s) => s.toLowerCase() === cleanOldSub.toLowerCase()
+  );
+  if (oldSubIdx === -1) return null;
+
+  const actualOldSub = cat.subs[oldSubIdx];
+  const existingSubIdx = cat.subs.findIndex(
+    (s, idx) =>
+      idx !== oldSubIdx && s.toLowerCase() === cleanNewSub.toLowerCase()
+  );
+
+  if (existingSubIdx !== -1) {
+    cat.subs[existingSubIdx] = cleanNewSub;
+    cat.subs.splice(oldSubIdx, 1);
+  } else {
+    cat.subs[oldSubIdx] = cleanNewSub;
+  }
+
+  saveTagTaxonomy(next);
+  return {
+    taxonomy: next,
+    main: cat.main,
+    oldSub: actualOldSub,
+    newSub: cleanNewSub,
+  };
+}
+
+export function deleteSubTagFromTaxonomy(
+  main: string,
+  sub: string
+): TagCategoryPreset[] {
+  const cleanMain = normalizeTagSegment(main);
+  const cleanSub = normalizeTagSegment(sub);
+  const current = loadTagTaxonomy();
+  if (!cleanMain || !cleanSub) return current;
+
+  const next = current.map((cat) => ({
+    main: cat.main,
+    subs:
+      cat.main.toLowerCase() === cleanMain.toLowerCase()
+        ? cat.subs.filter((s) => s.toLowerCase() !== cleanSub.toLowerCase())
+        : [...cat.subs],
+  }));
+
+  saveTagTaxonomy(next);
+  return next;
+}
+
+export function resetTagTaxonomyToDefaults(): TagCategoryPreset[] {
+  const defaults = cloneDefaultTagHierarchy();
+  saveTagTaxonomy(defaults);
+  return defaults;
+}
+
+export function renameTagPaths(
+  tagNames: string[],
+  oldMain: string,
+  newMain: string,
+  oldSub?: string | null,
+  newSub?: string | null
+): string[] {
+  const cleanOldMain = normalizeTagSegment(oldMain);
+  const cleanNewMain = normalizeTagSegment(newMain);
+  const cleanOldSub = oldSub ? normalizeTagSegment(oldSub) : "";
+  const cleanNewSub = newSub ? normalizeTagSegment(newSub) : "";
+
+  const mapped = tagNames.map((raw) => {
+    const parsed = parseTagPath(raw);
+    if (!parsed) return raw;
+
+    if (cleanOldSub && cleanNewSub) {
+      if (
+        parsed.main.toLowerCase() === cleanOldMain.toLowerCase() &&
+        (parsed.sub ?? "").toLowerCase() === cleanOldSub.toLowerCase()
+      ) {
+        return formatTagPath(parsed.main, cleanNewSub);
+      }
+      return parsed.name;
+    }
+
+    if (cleanNewMain && parsed.main.toLowerCase() === cleanOldMain.toLowerCase()) {
+      return formatTagPath(cleanNewMain, parsed.sub);
+    }
+    return parsed.name;
+  });
+
+  return dedupeTags(mapped).map((t) => t.name);
 }
