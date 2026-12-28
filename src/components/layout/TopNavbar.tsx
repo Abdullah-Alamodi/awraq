@@ -36,6 +36,14 @@ import { useAppStore } from "../../store/useAppStore";
 import { useLibraryStore } from "../../store/useLibraryStore";
 import { IconButton } from "../ui/IconButton";
 
+const RTL_OS_LOCALE_RE = /^(ar|he|fa|ur|ps|sd|yi|dv)(-|$)/i;
+
+function detectBrowserOsRtl(): boolean {
+  if (typeof navigator === "undefined") return false;
+  const locale = navigator.languages?.[0] || navigator.language || "";
+  return RTL_OS_LOCALE_RE.test(locale);
+}
+
 export const TopNavbar: React.FC = () => {
   const { t } = useTranslation();
 
@@ -82,6 +90,7 @@ export const TopNavbar: React.FC = () => {
   const [pageInput, setPageInput] = useState(String(currentPage));
   const [isMaximized, setIsMaximized] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [osIsRtl, setOsIsRtl] = useState<boolean>(detectBrowserOsRtl);
   const [plusMenuOpen, setPlusMenuOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
 
@@ -98,18 +107,27 @@ export const TopNavbar: React.FC = () => {
     setPageInput(String(currentPage));
   }, [currentPage]);
 
-  // Track Tauri window maximize/fullscreen state and flush auto-save on native close
+  // Track OS display-language direction, maximize/fullscreen state, and flush auto-save on close
   useEffect(() => {
     if (!isTauriRuntime()) return;
+    let cancelled = false;
     let unlistenResize: (() => void) | undefined;
     let unlistenClose: (() => void) | undefined;
     (async () => {
       try {
+        const { invoke } = await import("@tauri-apps/api/core");
+        const rtl = await invoke<boolean>("get_os_is_rtl");
+        if (!cancelled) setOsIsRtl(Boolean(rtl));
+      } catch {
+        // Keep browser-locale fallback if command is unavailable
+      }
+      try {
         const { getCurrentWindow } = await import("@tauri-apps/api/window");
         const appWindow = getCurrentWindow();
+        if (cancelled) return;
         setIsMaximized(await appWindow.isMaximized());
         setIsFullscreen(await appWindow.isFullscreen());
-        unlistenResize = await appWindow.onResized(async () => {
+        const resizeUnlisten = await appWindow.onResized(async () => {
           try {
             setIsMaximized(await appWindow.isMaximized());
             setIsFullscreen(await appWindow.isFullscreen());
@@ -117,34 +135,47 @@ export const TopNavbar: React.FC = () => {
             // ignore
           }
         });
-        unlistenClose = await appWindow.onCloseRequested(async (event) => {
+        if (cancelled) {
+          resizeUnlisten();
+        } else {
+          unlistenResize = resizeUnlisten;
+        }
+        const closeUnlisten = await appWindow.onCloseRequested(async (event) => {
+          if (closingRef.current) {
+            event.preventDefault();
+            return;
+          }
+          closingRef.current = true;
           const {
             activePaperId: pid,
             saveState: st,
             saveActivePdfNow: saveNow,
           } = useLibraryStore.getState();
-          if (
-            !closingRef.current &&
-            pid &&
-            st === "dirty" &&
-            useAppStore.getState().autoSaveEnabled
-          ) {
-            event.preventDefault();
-            closingRef.current = true;
+          if (pid && st === "dirty" && useAppStore.getState().autoSaveEnabled) {
             try {
-              await saveNow(false);
-            } finally {
-              await appWindow.close();
+              await Promise.race([
+                saveNow(false),
+                new Promise<void>((resolve) => setTimeout(resolve, 8000)),
+              ]);
+            } catch {
+              // Never block closing the window if auto-save fails
             }
           }
+          // Let Tauri's onCloseRequested wrapper call appWindow.destroy() once resolved
         });
+        if (cancelled) {
+          closeUnlisten();
+        } else {
+          unlistenClose = closeUnlisten;
+        }
       } catch {
         // ignore
       }
     })();
     return () => {
-      if (unlistenResize) unlistenResize();
-      if (unlistenClose) unlistenClose();
+      cancelled = true;
+      unlistenResize?.();
+      unlistenClose?.();
     };
   }, []);
 
@@ -234,37 +265,82 @@ export const TopNavbar: React.FC = () => {
     e.stopPropagation();
     if (!isTauriRuntime()) return;
     try {
-      const {
-        activePaperId: pid,
-        saveState: st,
-        saveActivePdfNow: saveNow,
-      } = useLibraryStore.getState();
-      if (pid && st === "dirty" && useAppStore.getState().autoSaveEnabled) {
-        await saveNow(false);
-      }
       const { getCurrentWindow } = await import("@tauri-apps/api/window");
-      await getCurrentWindow().close();
+      const appWindow = getCurrentWindow();
+      try {
+        await appWindow.close();
+      } catch {
+        await appWindow.destroy();
+      }
     } catch {
       // ignore
     }
   };
 
   const noDragStyle = { WebkitAppRegion: "no-drag" } as React.CSSProperties;
+  const showWinControls = isTauriRuntime() && !isMac;
+
+  const windowControls = (
+    <div
+      dir={osIsRtl ? "rtl" : "ltr"}
+      style={noDragStyle}
+      className={`flex h-full shrink-0 items-center gap-0.5 px-2 ${
+        osIsRtl ? "border-r" : "border-l"
+      } border-[#EAE9E4] dark:border-[#2E2E2E]`}
+    >
+      <button
+        type="button"
+        onClick={handleMinimize}
+        title="Minimize"
+        className="flex h-7 w-7 items-center justify-center rounded-md text-[#787774] transition hover:bg-[#ECEAE4] hover:text-[#37352F] dark:text-[#9B9A97] dark:hover:bg-[#2C2C2C] dark:hover:text-[#E0DFDC]"
+      >
+        <Minus className="h-3.5 w-3.5" />
+      </button>
+      <button
+        type="button"
+        onClick={handleToggleMaximize}
+        title={isMaximized ? "Restore" : "Maximize"}
+        className="flex h-7 w-7 items-center justify-center rounded-md text-[#787774] transition hover:bg-[#ECEAE4] hover:text-[#37352F] dark:text-[#9B9A97] dark:hover:bg-[#2C2C2C] dark:hover:text-[#E0DFDC]"
+      >
+        {isMaximized ? (
+          <Copy className="h-3 w-3" />
+        ) : (
+          <Square className="h-3 w-3" />
+        )}
+      </button>
+      <button
+        type="button"
+        onClick={handleClose}
+        title="Close"
+        className="flex h-7 w-7 items-center justify-center rounded-md text-[#787774] transition hover:bg-[#E9CCD2]/60 hover:text-[#8E3546] dark:text-[#9B9A97] dark:hover:bg-[#5E2A33] dark:hover:text-[#F5BFC8]"
+      >
+        <X className="h-3.5 w-3.5" />
+      </button>
+    </div>
+  );
 
   return (
     <header
+      dir="ltr"
       data-tauri-drag-region
-      onDoubleClick={(e) => {
-        if (e.target === e.currentTarget) void handleToggleMaximize();
-      }}
       style={
         {
           WebkitAppRegion: "drag",
           ...(isMacTauri && !isFullscreen ? { paddingLeft: 78 } : {}),
         } as React.CSSProperties
       }
-      className="z-40 flex h-11 shrink-0 select-none items-center justify-between gap-2 border-b border-[#EAE9E4] bg-[#F7F6F3] px-3 transition-colors duration-200 dark:border-[#2E2E2E] dark:bg-[#202020]"
+      className="z-40 flex h-11 shrink-0 select-none items-center border-b border-[#EAE9E4] bg-[#F7F6F3] transition-colors duration-200 dark:border-[#2E2E2E] dark:bg-[#202020]"
     >
+      {showWinControls && osIsRtl && windowControls}
+      <div
+        dir={language === "ar" ? "rtl" : "ltr"}
+        data-tauri-drag-region
+        onDoubleClick={(e) => {
+          if (e.target === e.currentTarget) void handleToggleMaximize();
+        }}
+        style={{ WebkitAppRegion: "drag" } as React.CSSProperties}
+        className="flex h-full min-w-0 flex-1 items-center justify-between gap-2 px-3"
+      >
       {/* Left: Library Toggle + Official Brand Logo + Breadcrumb Title */}
       <div
         className="flex min-w-0 items-center gap-1.5"
@@ -670,40 +746,9 @@ export const TopNavbar: React.FC = () => {
           )}
         </IconButton>
 
-        {/* Native Tauri Window Controls (Windows / Linux frameless mode) */}
-        {isTauriRuntime() && !isMac && (
-          <div className="ms-1 flex items-center gap-0.5 border-s border-[#EAE9E4] ps-1.5 dark:border-[#2E2E2E]">
-            <button
-              type="button"
-              onClick={handleMinimize}
-              title="Minimize"
-              className="flex h-7 w-7 items-center justify-center rounded-md text-[#787774] transition hover:bg-[#ECEAE4] hover:text-[#37352F] dark:text-[#9B9A97] dark:hover:bg-[#2C2C2C] dark:hover:text-[#E0DFDC]"
-            >
-              <Minus className="h-3.5 w-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={handleToggleMaximize}
-              title={isMaximized ? "Restore" : "Maximize"}
-              className="flex h-7 w-7 items-center justify-center rounded-md text-[#787774] transition hover:bg-[#ECEAE4] hover:text-[#37352F] dark:text-[#9B9A97] dark:hover:bg-[#2C2C2C] dark:hover:text-[#E0DFDC]"
-            >
-              {isMaximized ? (
-                <Copy className="h-3 w-3" />
-              ) : (
-                <Square className="h-3 w-3" />
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={handleClose}
-              title="Close"
-              className="flex h-7 w-7 items-center justify-center rounded-md text-[#787774] transition hover:bg-[#E9CCD2]/60 hover:text-[#8E3546] dark:text-[#9B9A97] dark:hover:bg-[#5E2A33] dark:hover:text-[#F5BFC8]"
-            >
-              <X className="h-3.5 w-3.5" />
-            </button>
-          </div>
-        )}
       </div>
+      </div>
+      {showWinControls && !osIsRtl && windowControls}
     </header>
   );
 };
