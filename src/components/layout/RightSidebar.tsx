@@ -267,56 +267,64 @@ export const RightSidebar: React.FC = () => {
       {/* 1. Notion Comments Header + Copy & Export Controls */}
       <div
         ref={headerMenusRef}
-        className="relative flex items-center justify-between border-b border-[#EAE9E4] px-4 py-3 dark:border-[#2E2E2E]"
+        className="relative flex flex-col gap-2 border-b border-[#EAE9E4] px-3.5 py-2.5 dark:border-[#2E2E2E]"
       >
-        <div className="flex items-center gap-1.5 text-xs font-semibold text-[#37352F] dark:text-[#E0DFDC]">
-          <span>{t("inspector.commentsHeader", "Comments")}</span>
-          <span className="font-mono text-[11px] font-medium text-[#918F8A] dark:text-[#7A7975]">
-            {visibleHighlights.length}
-          </span>
+        {/* Row 1: Comments title + Manage Labels & Preview icons */}
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-1.5 text-xs font-semibold text-[#37352F] dark:text-[#E0DFDC]">
+            <span className="truncate">
+              {t("inspector.commentsHeader", "Comments")}
+            </span>
+            <span className="shrink-0 font-mono text-[11px] font-medium text-[#918F8A] dark:text-[#7A7975]">
+              {visibleHighlights.length}
+            </span>
+          </div>
+
+          <div className="flex shrink-0 items-center gap-1">
+            <button
+              type="button"
+              onClick={() => setTagManagerOpen(true)}
+              title={t("tags.manageLabels", "Manage Labels")}
+              className="rounded-md p-1 text-[#787774] transition hover:bg-[#EFECE6] hover:text-[#37352F] dark:text-[#9B9A97] dark:hover:bg-[#2C2C2C] dark:hover:text-[#E0DFDC]"
+            >
+              <Tags className="h-3.5 w-3.5" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowPreview((p) => !p)}
+              title={t("inspector.previewXml")}
+              className={`rounded-md p-1 transition ${
+                showPreview
+                  ? "bg-[#ECEAE4] text-[#37352F] dark:bg-[#333333] dark:text-[#E0DFDC]"
+                  : "text-[#787774] hover:bg-[#EFECE6] hover:text-[#37352F] dark:text-[#9B9A97] dark:hover:bg-[#2C2C2C]"
+              }`}
+            >
+              <Code2 className="h-3.5 w-3.5" />
+            </button>
+          </div>
         </div>
 
+        {/* Row 2: Copy & Export Dropdown Buttons */}
         <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => setTagManagerOpen(true)}
-            title={t("tags.manageLabels", "Manage Labels")}
-            className="rounded-md p-1 text-[#787774] transition hover:bg-[#EFECE6] hover:text-[#37352F] dark:text-[#9B9A97] dark:hover:bg-[#2C2C2C] dark:hover:text-[#E0DFDC]"
-          >
-            <Tags className="h-3.5 w-3.5" />
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setShowPreview((p) => !p)}
-            title={t("inspector.previewXml")}
-            className={`rounded-md p-1 transition ${
-              showPreview
-                ? "bg-[#ECEAE4] text-[#37352F] dark:bg-[#333333] dark:text-[#E0DFDC]"
-                : "text-[#787774] hover:bg-[#EFECE6] hover:text-[#37352F] dark:text-[#9B9A97] dark:hover:bg-[#2C2C2C]"
-            }`}
-          >
-            <Code2 className="h-3.5 w-3.5" />
-          </button>
-
           {/* Copy Dropdown */}
-          <div className="relative">
+          <div className="relative flex-1">
             <button
               type="button"
               onClick={() => {
                 setExportDropdownOpen(false);
                 setCopyDropdownOpen((p) => !p);
               }}
-              className="inline-flex items-center gap-1 rounded-md bg-[#EFECE6] px-2 py-1 text-[11.5px] font-medium text-[#5A5852] transition hover:bg-[#E5E2DA] dark:bg-[#2B2B2B] dark:text-[#B4B3AF] dark:hover:bg-[#353535]"
+              className="inline-flex w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-md bg-[#EFECE6] px-2.5 py-1 text-[11.5px] font-medium text-[#5A5852] transition hover:bg-[#E5E2DA] dark:bg-[#2B2B2B] dark:text-[#B4B3AF] dark:hover:bg-[#353535]"
             >
               {copiedState ? (
                 <>
-                  <Check className="h-3 w-3 text-[#448361] dark:text-[#67A885]" />
+                  <Check className="h-3 w-3 shrink-0 text-[#448361] dark:text-[#67A885]" />
                   <span>{t("inspector.copiedSuccess")}</span>
                 </>
               ) : (
                 <>
-                  <Copy className="h-3 w-3" />
+                  <Copy className="h-3 w-3 shrink-0" />
                   <span>{t("inspector.copyClipboard")}</span>
                 </>
               )}
@@ -325,7 +333,7 @@ export const RightSidebar: React.FC = () => {
             {copyDropdownOpen && (
               <div
                 onClick={(e) => e.stopPropagation()}
-                className="absolute end-0 top-full z-50 mt-1.5 w-36 rounded-lg border border-[#E4E3DE] bg-white p-1 shadow-lg dark:border-[#3A3A3A] dark:bg-[#262626]"
+                className="absolute start-0 top-full z-50 mt-1.5 w-36 rounded-lg border border-[#E4E3DE] bg-white p-1 shadow-lg dark:border-[#3A3A3A] dark:bg-[#262626]"
               >
                 <button
                   type="button"
@@ -346,25 +354,25 @@ export const RightSidebar: React.FC = () => {
           </div>
 
           {/* Export Dropdown */}
-          <div className="relative">
+          <div className="relative flex-1">
             <button
               type="button"
               onClick={() => {
                 setCopyDropdownOpen(false);
                 setExportDropdownOpen((p) => !p);
               }}
-              className="inline-flex items-center gap-1 rounded-md bg-[#37352F] px-2.5 py-1 text-[11.5px] font-medium text-white transition hover:bg-[#2A2823] dark:bg-[#D4D4D4] dark:text-[#191919] dark:hover:bg-white"
+              className="inline-flex w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-md bg-[#37352F] px-2.5 py-1 text-[11.5px] font-medium text-white transition hover:bg-[#2A2823] dark:bg-[#D4D4D4] dark:text-[#191919] dark:hover:bg-white"
             >
               {savedState ? (
                 <>
-                  <Check className="h-3 w-3" />
+                  <Check className="h-3 w-3 shrink-0" />
                   <span>{t("inspector.savedSuccess")}</span>
                 </>
               ) : (
                 <>
-                  <Download className="h-3 w-3 opacity-80" />
+                  <Download className="h-3 w-3 shrink-0 opacity-80" />
                   <span>{t("inspector.exportShort", "Export")}</span>
-                  <ChevronDown className="h-3 w-3 opacity-75" />
+                  <ChevronDown className="h-3 w-3 shrink-0 opacity-75" />
                 </>
               )}
             </button>
